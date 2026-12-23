@@ -591,8 +591,6 @@ func (a *App) cloudGone(set *profile.Set, o cloudArgs, l cloud.Listing) {
 // fetch must name. list is what the cloud listed, nil when it was not asked.
 func (a *App) addFromCloud(o cloudArgs, list []cloud.Cluster, ids []string) error {
 	cl := o.cloud
-	// Someone may have taken minutes to choose: the profiles are read again now.
-	a.set = nil
 	set, err := a.profiles()
 	if err != nil {
 		return err
@@ -636,13 +634,34 @@ func (a *App) addFromCloud(o cloudArgs, list []cloud.Cluster, ids []string) erro
 		}
 		a.warn("%s: %v", what, errs[i])
 	}
+	failed := len(ask) - len(found)
+	if len(found) > 0 {
+		// Someone may have taken minutes to choose, and the cloud some seconds to answer:
+		// another kcx may have added clusters, or be about to. So one at a time, and by the
+		// profiles as they are now.
+		if !o.dry {
+			defer a.lay.Lock("cloud")()
+		}
+		a.set = nil
+		if set, err = a.profiles(); err != nil {
+			return err
+		}
+		names = a.cloudNames(set, cl, list)
+		found = slices.DeleteFunc(found, func(c cloud.Cluster) bool {
+			name := names.has[c.ID]
+			if name != "" {
+				a.warn("in kcx already: %s (%s)", name, set.Clusters[name].Source)
+			}
+			return name != ""
+		})
+	}
 	if len(found) > 0 {
 		if err := a.writeClusters(o, set, found, list); err != nil {
 			return err
 		}
 	}
-	if n := len(ask) - len(found); n > 0 {
-		return fmt.Errorf("%s not added", plural(n, "cluster"))
+	if failed > 0 {
+		return fmt.Errorf("%s not added", plural(failed, "cluster"))
 	}
 	return nil
 }

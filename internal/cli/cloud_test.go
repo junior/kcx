@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -380,9 +381,13 @@ func TestCloudDryRun(t *testing.T) {
 	e, l := cloudFixture(t)
 	f := &fakeCloud{clusters: []fakeCluster{{id: chicago + "1", name: "a"}, {id: ashburn + "1", name: "b"}}}
 	path := filepath.Join(l.Profiles, "cloud.toml")
+	lock := filepath.Join(l.Temp, ".cloud.lock")
 	before := ""
-	for _, name := range []string{"a", "b"} {
+	for i, name := range []string{"a", "b"} {
 		dry := f.kcx(e, l, noTerminal, "oci", name, "--dry-run")
+		if _, err := os.Stat(lock); i == 0 && err == nil {
+			t.Error("a dry run left " + lock)
+		}
 		if now, _ := os.ReadFile(path); dry.err != "" || string(now) != before || !strings.HasSuffix(dry.errs, "kcx: a dry run: nothing was written; this would go to the end of "+path+"\n") {
 			t.Fatalf("%+v; the file: %q", dry, now)
 		}
@@ -390,6 +395,9 @@ func TestCloudDryRun(t *testing.T) {
 			t.Fatalf("%+v", r)
 		}
 		after := readTestFile(t, path)
+		if _, err := os.Stat(lock); err != nil {
+			t.Error(err)
+		}
 		if after != before+dry.out {
 			t.Fatalf("the dry run printed\n%s\nand the file is\n%s", dry.out, after)
 		}
@@ -786,6 +794,49 @@ func TestCloudMeantime(t *testing.T) {
 	}
 	if set := loadProfiles(t, l.Profiles); set.Clusters["c"].Group != "oci" {
 		t.Errorf("%+v", set.Clusters["c"])
+	}
+
+	// So does what is added while the cloud describes the chosen ones, after that.
+	f.clusters = append(f.clusters, fakeCluster{id: chicago + "4", name: "d"}, fakeCluster{id: chicago + "5", name: "e"})
+	last := filepath.Join(l.Profiles, "last.toml")
+	f.meantime = func() {
+		if strings.Contains(f.calls[len(f.calls)-1], " ce cluster get ") {
+			writeTestFile(t, last, "[group.last]\nprovider = \"oci\"\n[cluster.d]\ngroup = \"last\"\nid = \""+chicago+"4\"\n[cluster.e]\ngroup = \"last\"\nid = \""+chicago+"9\"\n")
+		}
+	}
+	if r := f.kcx(e, l, noTerminal, "oci", "d", "e"); r.err != "" || !strings.Contains(r.errs, "kcx: in kcx already: d ("+last+")\n") || !strings.HasPrefix(r.out, "kcx: added e-us-chicago-1 to ") {
+		t.Errorf("%+v", r)
+	}
+	if set := loadProfiles(t, l.Profiles); set.Clusters["e-us-chicago-1"].ID != chicago+"5" || set.Clusters["d"].Group != "last" {
+		t.Errorf("%+v", set.Clusters)
+	}
+}
+
+// Several at once, as a script may start them, lose nothing of each other's, and
+// clusters of one name do not get in each other's way.
+func TestCloudSeveralAtOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a file that is being replaced is shut to a reader for a moment there: a run may fail, and loses nothing")
+	}
+	e, l := cloudFixture(t)
+	f := &fakeCloud{}
+	const n = 12
+	for i := range n {
+		f.clusters = append(f.clusters, fakeCluster{id: fmt.Sprintf("%s%02d", chicago, i), name: "web"})
+	}
+	results := make([]result, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { results[i] = f.kcx(e, l, noTerminal, "oci", f.clusters[i].id) })
+	}
+	wg.Wait()
+	for i, r := range results {
+		if r.err != "" || !strings.HasPrefix(r.out, "kcx: added web") {
+			t.Errorf("%d: %+v", i, r)
+		}
+	}
+	if set := loadProfiles(t, l.Profiles); len(set.Clusters) != n {
+		t.Errorf("%d of %d clusters are in the file: %v", len(set.Clusters), n, set.Names())
 	}
 }
 

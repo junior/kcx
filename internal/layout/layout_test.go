@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func envOf(m map[string]string) Getenv {
@@ -214,4 +215,34 @@ func TestWriteFileAtomicAndTrash(t *testing.T) {
 	if err := Trash(env); err != nil {
 		t.Fatal("Trash of nothing should succeed")
 	}
+}
+
+// One at a time holds a lock, and the next one goes on when it is let go.
+func TestLock(t *testing.T) {
+	l := Layout{Temp: filepath.Join(t.TempDir(), "kube", "temp")}
+	unlock := l.Lock("cloud")
+	got := make(chan func())
+	go func() { got <- l.Lock("cloud") }()
+	l.Lock("another")()
+	select {
+	case <-got:
+		t.Fatal("two hold it")
+	case <-time.After(100 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case second := <-got:
+		second()
+	case <-time.After(10 * time.Second):
+		t.Fatal("it was not let go")
+	}
+	if len(DirFiles(l.Temp)) != 0 {
+		t.Errorf("the lock counts as a cluster: %v", DirFiles(l.Temp))
+	}
+	// Where there can be none, kcx goes on.
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Layout{Temp: filepath.Join(file, "temp")}.Lock("cloud")()
 }

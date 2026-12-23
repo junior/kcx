@@ -108,19 +108,21 @@ func (p Picker) PickLines(rows []Line, prompt, header string, back bool) (string
 		return "", ErrUnavailable
 	}
 	if fzf := p.fzf(); fzf != "" {
-		return p.runFzf(fzf, rows, prompt, join(header, keys(false, p.Quit, back)))
-	}
-	open := p.Term
-	if open == nil {
-		open = func() (io.ReadWriteCloser, error) {
-			t, err := tty.Open()
-			if err != nil {
-				return nil, err
-			}
-			return t, nil
+		args := fzfArgs(prompt, join(header, keys(false, p.Quit, back)))
+		if p.Quit {
+			args = append(args, "--expect=q")
 		}
+		out, err := runFzf(fzf, args, rows)
+		if err != nil || out == "" {
+			return "", err
+		}
+		value, quit := Parse(out, p.Quit)
+		if quit {
+			return "", ErrQuit
+		}
+		return value, nil
 	}
-	t, err := open()
+	t, err := p.open()
 	if err != nil {
 		return "", ErrUnavailable
 	}
@@ -129,11 +131,49 @@ func (p Picker) PickLines(rows []Line, prompt, header string, back bool) (string
 	return Menu(t, t, rows, header, p.Quit, back)
 }
 
-func (p Picker) runFzf(fzf string, rows []Line, prompt, header string) (string, error) {
-	args := []string{"--prompt=" + prompt, "--header=" + header, "--height=40%", "--reverse", "--delimiter=\t", "--with-nth=2..", "--ansi"}
-	if p.Quit {
-		args = append(args, "--expect=q")
+// PickMany shows rows, in fzf or the numbered menu, and returns the Values of
+// those the user marked, in the order of the rows: none when the user cancelled.
+// verb is what the caller does with them, for the hint: "adds".
+func (p Picker) PickMany(rows []Line, prompt, header, verb string) ([]string, error) {
+	if !p.Available() {
+		return nil, ErrUnavailable
 	}
+	if fzf := p.fzf(); fzf != "" {
+		args := append(fzfArgs(prompt, join(header, "TAB marks  ENTER "+verb+"  ESC cancels")), "--multi")
+		out, err := runFzf(fzf, args, rows)
+		if err != nil {
+			return nil, err
+		}
+		return ParseMany(out, rows), nil
+	}
+	t, err := p.open()
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer t.Close()
+	defer catchInterrupt()()
+	return MenuMany(t, t, rows, header), nil
+}
+
+// open opens the terminal the numbered menu talks on.
+func (p Picker) open() (io.ReadWriteCloser, error) {
+	if p.Term != nil {
+		return p.Term()
+	}
+	t, err := tty.Open()
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func fzfArgs(prompt, header string) []string {
+	return []string{"--prompt=" + prompt, "--header=" + header, "--height=40%", "--reverse", "--delimiter=\t", "--with-nth=2..", "--ansi"}
+}
+
+// runFzf shows rows in fzf and returns what it printed, "" when the user
+// cancelled.
+func runFzf(fzf string, args []string, rows []Line) (string, error) {
 	cmd := exec.Command(fzf, args...)
 	cmd.Stdin = strings.NewReader(strings.Join(Render(rows), "\n") + "\n")
 	var out bytes.Buffer
@@ -157,11 +197,7 @@ func (p Picker) runFzf(fzf string, rows []Line, prompt, header string) (string, 
 		}
 		return "", err
 	}
-	value, quit := Parse(out.String(), p.Quit)
-	if quit {
-		return "", ErrQuit
-	}
-	return value, nil
+	return out.String(), nil
 }
 
 // keys is the hint a step shows: what ESC and q do in fzf, or what the menu
@@ -201,17 +237,8 @@ func join(header, hint string) string {
 // where quit is on. The end of the input, or a read that fails (Ctrl-C on a
 // Windows console), ends it as q does. Anything else asks again.
 func Menu(in io.Reader, out io.Writer, rows []Line, header string, quit, back bool) (string, error) {
-	if header != "" {
-		fmt.Fprintln(out, header)
-	}
-	if len(rows) == 0 {
-		fmt.Fprintln(out, "  (nothing to pick)")
+	if !numbered(out, rows, header) {
 		return "", nil
-	}
-	width := len(strconv.Itoa(len(rows)))
-	for i, l := range Render(rows) {
-		_, shown, _ := strings.Cut(l, "\t")
-		fmt.Fprintf(out, "  %*d) %s\n", width, i+1, shown)
 	}
 	question := fmt.Sprintf("Select 1-%d (%s): ", len(rows), keys(true, quit, back))
 	for {
@@ -236,6 +263,89 @@ func Menu(in io.Reader, out io.Writer, rows []Line, header string, quit, back bo
 		}
 		fmt.Fprintf(out, "not a choice: %s\n", answer)
 	}
+}
+
+// MenuMany is Menu for several rows at once: numbers and ranges (1 3-5), with
+// spaces or commas between them, or a for all of them. Enter, q and the end of
+// the input take none. The Values come back in the order of the rows.
+func MenuMany(in io.Reader, out io.Writer, rows []Line, header string) []string {
+	if !numbered(out, rows, header) {
+		return nil
+	}
+	several := ""
+	if len(rows) > 1 {
+		several = ", several as 1 2 or 1-2, a = all"
+	}
+	question := fmt.Sprintf("Select 1-%d%s (Enter = cancel): ", len(rows), several)
+	for {
+		fmt.Fprint(out, question)
+		line, err := readLine(in)
+		answer := strings.TrimSpace(line)
+		if answer == "" || strings.EqualFold(answer, "q") {
+			if err != nil {
+				fmt.Fprintln(out)
+			}
+			return nil
+		}
+		marked, bad := parseMarks(answer, len(rows))
+		if bad != "" {
+			fmt.Fprintf(out, "not a choice: %s\n", bad)
+			continue
+		}
+		var values []string
+		for i, r := range rows {
+			if marked[i] {
+				values = append(values, r.Value)
+			}
+		}
+		return values
+	}
+}
+
+// parseMarks reads an answer to MenuMany: which of n rows it marks, or the
+// first part of it that is no choice.
+func parseMarks(answer string, n int) (marked []bool, bad string) {
+	marked = make([]bool, n)
+	parts := strings.FieldsFunc(answer, func(r rune) bool { return r == ' ' || r == ',' || r == '\t' })
+	if len(parts) == 0 {
+		return nil, answer
+	}
+	for _, part := range parts {
+		from, to, isRange := strings.Cut(part, "-")
+		if !isRange {
+			to = from
+		}
+		first, err1 := strconv.Atoi(from)
+		last, err2 := strconv.Atoi(to)
+		if strings.EqualFold(part, "a") || strings.EqualFold(part, "all") {
+			first, last, err1, err2 = 1, n, nil, nil
+		}
+		if err1 != nil || err2 != nil || first < 1 || last > n || first > last {
+			return nil, part
+		}
+		for i := first; i <= last; i++ {
+			marked[i-1] = true
+		}
+	}
+	return marked, ""
+}
+
+// numbered prints the header and the rows, numbered from 1, and says whether
+// there is a row to pick.
+func numbered(out io.Writer, rows []Line, header string) bool {
+	if header != "" {
+		fmt.Fprintln(out, header)
+	}
+	if len(rows) == 0 {
+		fmt.Fprintln(out, "  (nothing to pick)")
+		return false
+	}
+	width := len(strconv.Itoa(len(rows)))
+	for i, l := range Render(rows) {
+		_, shown, _ := strings.Cut(l, "\t")
+		fmt.Fprintf(out, "  %*d) %s\n", width, i+1, shown)
+	}
+	return true
 }
 
 // readLine reads one line, without its newline, a byte at a time: nothing typed
@@ -318,6 +428,23 @@ func Parse(out string, expect bool) (value string, quit bool) {
 		out = out[:i]
 	}
 	return out, false
+}
+
+// ParseMany reads what fzf printed when several rows could be marked, a line
+// for each: their Values, in the order of the rows, not of the marking.
+func ParseMany(out string, rows []Line) []string {
+	marked := map[string]bool{}
+	for line := range strings.Lines(out) {
+		value, _ := Parse(line, false)
+		marked[value] = true
+	}
+	var values []string
+	for _, r := range rows {
+		if marked[r.Value] {
+			values = append(values, r.Value)
+		}
+	}
+	return values
 }
 
 var colors = map[string]string{

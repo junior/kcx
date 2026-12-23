@@ -159,3 +159,25 @@ func TestCloudAzureFetch(t *testing.T) {
 		t.Errorf("%d %q %q", code, out, errs)
 	}
 }
+
+// What the cloud calls a cluster is made to fit, and so is what tells it from
+// others of its name: of a long one, the end.
+func TestFitName(t *testing.T) {
+	g, n := strings.Repeat("g", 50), strings.Repeat("n", 60)
+	for _, c := range []struct{ name, suffix, want string }{
+		{"web", "", "web"},
+		{"Web 1", "prod", "Web-1-prod"},
+		{" (web) ", "a_(1)", "web-a_-1"},
+		{"", "", "cluster"},
+		{"--", "x", "cluster-x"},
+		{"aks", g, "aks-" + g[:40]},
+		{"aks", "gggggggggg-" + g[:39], "aks-" + g[:39]},
+		{n, g, n[:22] + "-" + g[:40]},
+		{n + "nnnn", "", n + "nnn"},
+		{n + "nn-x", "", n + "nn"},
+	} {
+		if got := fitName(c.name, c.suffix); got != c.want {
+			t.Errorf("fitName(%q, %q) = %q, want %q", c.name, c.suffix, got, c.want)
+		}
+	}
+}

@@ -194,6 +194,7 @@ func TestGKEGet(t *testing.T) {
 		"in trouble":                       {"web", as("gke-get.json", "RUNNING", "DEGRADED"), running("web", func(c *Cluster) { c.State, c.Ready = "degraded", false }), ""},
 		"private":                          {"inner", testdata(t, "gke-get-inner.json"), running("inner", func(c *Cluster) { c.Inside = true }), ""},
 		"private, as older answers say":    {"inner", `{"status": "RUNNING", "endpoint": "10.0.0.2", "privateClusterConfig": {"privateEndpoint": "10.0.0.2"}}`, running("inner", func(c *Cluster) { c.Inside = true }), ""},
+		"private, as newer answers say":    {"inner", `{"status": "RUNNING", "endpoint": "10.0.0.2", "controlPlaneEndpointsConfig": {"ipEndpointsConfig": {"enabled": true, "privateEndpoint": "10.0.0.2"}}}`, running("inner", func(c *Cluster) { c.Inside = true }), ""},
 		"private, with a name for outside": {"inner", as("gke-get-inner.json", `"dnsEndpointConfig": {`, outside), running("inner", func(c *Cluster) { c.Endpoint = "dns" }), ""},
 		"public, with a name for outside":  {"web", as("gke-get.json", `"dnsEndpointConfig": {`, outside), running("web", nil), ""},
 		"a name alone":                     {"dns", testdata(t, "gke-get-dns.json"), running("dns", nil), ""},
@@ -279,7 +280,8 @@ func TestGcloudMessage(t *testing.T) {
 		"WARNING: x\r\nERROR: (gcloud.container.clusters.list) unrecognized arguments: --nosuch \r\n\r\nTo search the help text of gcloud commands, run:\r\n  gcloud help -- SEARCH_TERMS\r\n":                                                                         "gcloud: unrecognized arguments: --nosuch",
 		"ERROR: (gcloud.container.clusters.list) Reauthentication failed. cannot prompt during non-interactive execution.\nPlease run:\n\n  $ gcloud auth login\n\nto obtain new credentials.\n":                                                                       "gcloud: Reauthentication failed. cannot prompt during non-interactive execution; sign in with gcloud auth login",
 		"ERROR: (gcloud.container.clusters.list) ResponseError: code=403, message=This API method requires billing to be enabled. Please enable billing on project #x by visiting https://e.x/y then retry. If you enabled billing for this project recently, wait.\n": "gcloud: This API method requires billing to be enabled. Please enable billing on project #x by visiting https://e.x/y then retry (403)",
-		"env: python3: No such file or directory\n": "gcloud: env: python3: No such file or directory",
+		"env: python3: No such file or directory\n":                   "gcloud: env: python3: No such file or directory",
+		"ERROR: (gcloud.container.clusters.list) One.\nERROR: Two.\n": "gcloud: One",
 	} {
 		if got := gke.Failed([]byte(out), errors.New("exit status 1")).Error(); got != want {
 			t.Errorf("%q: %q, want %q", out, got, want)

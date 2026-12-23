@@ -118,7 +118,7 @@ func TestAKSList(t *testing.T) {
 func TestAKSListNamed(t *testing.T) {
 	two, three := strings.ReplaceAll(payg, "1", "2"), strings.ReplaceAll(payg, "1", "3")
 	list := `[{"id": "` + strings.ToUpper(payg) + `", "name": "Pay-As-You-Go", "tenantId": "t"}, {"id": "` + two + `", "name": "Dev", "tenantId": "t"}, {"id": "` + three + `", "name": "Dev", "tenantId": "t"},
-		{"id": "99999999-0000-0000-0000-000000000009", "name": "N/A(tenant level account)", "tenantId": "99999999-0000-0000-0000-000000000009"}]`
+		{"id": "99999999-0000-0000-0000-000000000009", "name": "N/A(tenant level account)", "tenantId": "99999999-0000-0000-0000-000000000009"}, {"id": "--debug", "name": "Odd", "tenantId": "t"}]`
 	for _, c := range []struct {
 		want           []string
 		places, failed string
@@ -138,6 +138,14 @@ func TestAKSListNamed(t *testing.T) {
 	}
 }
 
+func TestAKSSubscription(t *testing.T) {
+	for s, want := range map[string]bool{"Pay-As-You-Go": true, "Caf\u00e9 (2) & co": true, payg: true, "--debug": false, "a\x1b[31m": false, "a\nb": false} {
+		if aks.ValidPlace(s) != want {
+			t.Errorf("%q: %v", s, !want)
+		}
+	}
+}
+
 // A sign-in that is over fails in every subscription, and is said once.
 func TestAKSListThatFails(t *testing.T) {
 	const one, two = "44444444-0000-0000-0000-000000000004", "55555555-0000-0000-0000-000000000005"
@@ -153,7 +161,9 @@ func TestAKSListThatFails(t *testing.T) {
 		"over in all of them":   {map[string]any{accounts: list, inSub(one): over, inSub(two): over}, 0, "az: AADSTS700082: The refresh token has expired due to inactivity. The token was issued on 2026-09-01T10:00:00.0000000Z and was inactive for 90.00:00:00; sign in with az login"},
 		"over in one of them":   {map[string]any{accounts: list, inSub(one): over, inSub(two): "[]"}, 1, ""},
 		"no rights in any":      {map[string]any{accounts: list, inSub(one): failed(testdata(t, "aks-denied.txt")), inSub(two): failed(testdata(t, "aks-denied.txt"))}, 2, ""},
+		"az is broken":          {map[string]any{accounts: failed("ERROR: The command failed with an unexpected error. Here is the traceback:\nERROR: [Errno 13] Permission denied: '/x'\n")}, 0, "az: [Errno 13] Permission denied: '/x'"},
 		"no list":               {map[string]any{accounts: list, inSub(one): "null", inSub(two): "[]"}, 1, ""},
+		"an odd location":       {map[string]any{accounts: list, inSub(one): `[{"id": "` + strings.Replace(shop, payg, one, 1) + `", "name": "x", "location": "East US"}]`, inSub(two): "[]"}, 1, ""},
 		"an id of another form": {map[string]any{accounts: list, inSub(one): `[{"id": "/x", "name": "x", "location": "eastus"}]`, inSub(two): "[]"}, 1, ""},
 		"another's cluster":     {map[string]any{accounts: list, inSub(one): `[{"id": "` + shop + `", "name": "x", "location": "eastus"}]`, inSub(two): "[]"}, 1, ""},
 	} {
@@ -183,6 +193,8 @@ func TestAKSGet(t *testing.T) {
 		"private":               {nil, as(`"enablePrivateCluster": false`, `"enablePrivateCluster": true`), with(func(c *Cluster) { c.Inside = true }), ""},
 		"stopped":               {nil, as(`"code": "Running"`, `"code": "Stopped"`), with(func(c *Cluster) { c.State, c.Ready = "stopped", false }), ""},
 		"upgrading":             {nil, as(`"provisioningState": "Succeeded"`, `"provisioningState": "Upgrading"`), with(func(c *Cluster) { c.State = "upgrading" }), ""},
+		"being changed":         {nil, as(`"provisioningState": "Succeeded"`, `"provisioningState": "Updating"`), with(func(c *Cluster) { c.State = "updating" }), ""},
+		"getting more nodes":    {nil, as(`"provisioningState": "Succeeded"`, `"provisioningState": "Scaling"`), with(func(c *Cluster) { c.State = "scaling" }), ""},
 		"still being created":   {nil, as(`"provisioningState": "Succeeded"`, `"provisioningState": "Creating"`), with(func(c *Cluster) { c.State, c.Ready = "creating", false }), ""},
 		"not listed":            {"[]", nil, Cluster{}, "az: it lists no such cluster, or none that this sign-in may read"},
 		"no answer":             {failed(testdata(t, "aks-expired.txt")), nil, Cluster{}, "az: The access token expiry UTC time '12/23/2026 1:00:00 PM' is earlier than current UTC time '12/23/2026 6:00:00 PM' (ExpiredAuthenticationToken); sign in with az login"},
@@ -234,9 +246,11 @@ func TestAZMessage(t *testing.T) {
 		}
 	}
 	for out, want := range map[string]string{
-		"": "az: failed (exit status 1)",
-		"Traceback (most recent call last):\n  File \"x\"\nconfigparser.DuplicateSectionError: section 'core' already exists\n":                                                                                                                                                      "az: configparser.DuplicateSectionError: section 'core' already exists",
-		"/x.py:119: SyntaxWarning: \"\\/\" is an invalid escape sequence.\r\n  y\r\nERROR: (Forbidden) No.\r\nCode: Forbidden\r\n":                                                                                                                                                   "az: No (Forbidden)",
+		"":                           "az: failed (exit status 1)",
+		"ERROR: One.\nERROR: Two.\n": "az: One",
+		"ERROR: AADSTS700003: Device object was not found in the tenant. Trace ID: 0\n":                                            "az: AADSTS700003: Device object was not found in the tenant; sign in with az login",
+		"Traceback (most recent call last):\n  File \"x\"\nconfigparser.DuplicateSectionError: section 'core' already exists\n":    "az: configparser.DuplicateSectionError: section 'core' already exists",
+		"/x.py:119: SyntaxWarning: \"\\/\" is an invalid escape sequence.\r\n  y\r\nERROR: (Forbidden) No.\r\nCode: Forbidden\r\n": "az: No (Forbidden)",
 		"ERROR: AADSTS50076: Due to a configuration change you must use multi-factor authentication. Trace ID: 0 Timestamp: 1\nRun the command below to authenticate interactively:\naz logout\naz login --tenant \"t\" --scope \"https://management.core.windows.net//.default\"\n": `az: AADSTS50076: Due to a configuration change you must use multi-factor authentication; sign in with az login --tenant "t" --scope "https://management.core.windows.net//.default"`,
 	} {
 		if got := aks.Failed([]byte(out), errors.New("exit status 1")).Error(); got != want {

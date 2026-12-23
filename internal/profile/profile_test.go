@@ -216,6 +216,15 @@ endpoint = "private"
 			t.Errorf("%s: %v\n%s\nwant\n%s", name, err, got, want)
 		}
 	}
+	// An id counts in any of its spellings, and is kept in one.
+	for name, want := range map[string]string{
+		"dev":   "/subscriptions/11111111-0000-0000-0000-000000000001/resourceGroups/web-rg/providers/Microsoft.ContainerService/managedClusters/dev",
+		"front": "projects/shop-dev/locations/us-central1/clusters/web",
+	} {
+		if c, _ := set.Lookup(name); c.ID != want {
+			t.Errorf("%s: %s", name, c.ID)
+		}
+	}
 	prod1, _ := set.Lookup("prod1")
 	api, _ := set.Lookup("api")
 	if set.ProviderOf(prod1).Cloud() != nil || set.ProviderOf(api).Cloud() == nil {

@@ -107,9 +107,11 @@ func TestEKSListNamed(t *testing.T) {
 		"aws ec2 describe-regions --profile=cn --output=json --region=cn-north-1":    `{"Regions": [{"RegionName": "cn-north-1"}]}`,
 		"aws sts get-caller-identity --profile=iso --output=json":                    `{"Account": "111122223333", "Arn": "arn:aws-iso:iam::111122223333:user/jane"}`,
 		"aws ec2 describe-regions --profile=iso --output=json":                       `{"Regions": []}`,
+		"aws sts get-caller-identity --profile=odd --output=json":                    `{"Account": "111122223333", "Arn": "arn:aws:iam::111122223333:user/jane"}`,
+		"aws ec2 describe-regions --profile=odd --output=json --region=us-east-1":    `{"Regions": [{"RegionName": "--debug"}]}`,
 	}}
 	l, err := eks.List(context.Background(), o.run, Access{Account: "cn"}, []string{"cn-north-1", "cn-northwest-1"})
-	if err != nil || len(l.Clusters) != 2 || l.Clusters[1].ID != "arn:aws-cn:eks:cn-northwest-1:111122223333:cluster/web" || len(o.asked) != 3 {
+	if err != nil || len(l.Clusters) != 2 || l.Clusters[1].ID != "arn:aws-cn:eks:cn-northwest-1:111122223333:cluster/web" || len(o.asked) != 3 || !strings.HasSuffix(o.asked[0], " --region=cn-north-1") {
 		t.Fatalf("%v, %v, asked %q", l, err, o.asked)
 	}
 	if len(l.Missed) != 1 || l.Missed[0].Err.Error() != "a cluster has a name kcx does not know the form of: -odd" {
@@ -120,6 +122,9 @@ func TestEKSListNamed(t *testing.T) {
 	}
 	if _, err := eks.List(context.Background(), o.run, Access{Account: "iso"}, nil); err == nil || !strings.Contains(err.Error(), "names no region") {
 		t.Errorf("no region: %v", err)
+	}
+	if l, err := eks.List(context.Background(), o.run, Access{Account: "odd"}, nil); err != nil || len(l.Missed) != 1 || l.Missed[0].Err.Error() != "--debug is not the name of a region" {
+		t.Errorf("a region that is none: %v, %v", l, err)
 	}
 }
 
@@ -243,6 +248,11 @@ func TestAWSMessage(t *testing.T) {
 	} {
 		if text, advice := awsMessage([]byte(testdata(t, c.file))); text != c.want || advice != c.advice {
 			t.Errorf("%s: %q, %q; want %q, %q", c.file, text, advice, c.want, c.advice)
+		}
+	}
+	for _, code := range []string{"ExpiredTokenException", "RequestExpired", "InvalidClientTokenId", "InvalidSignatureException", "SignatureDoesNotMatch", "AuthFailure"} {
+		if _, advice := awsMessage([]byte("\naws: [ERROR]: An error occurred (" + code + ") when calling the DescribeRegions operation: No.\n")); advice != awsSignIn {
+			t.Errorf("%s: %q", code, advice)
 		}
 	}
 	// Older versions, without a mark before the message; more than one paragraph;

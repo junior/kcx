@@ -134,7 +134,8 @@ Agents
   --context NAME or kcx run NAME -- CMD, and use kcx -r for anything that only reads.
 
 Examples
-  kcx cloud oci
+  kcx cloud aws
+  kcx cloud gcp web --project my-project-123456
   kcx add eks-lab -- aws eks update-kubeconfig --name lab --region us-west-2
   kcx add oke-lab -- oci ce cluster create-kubeconfig --cluster-id ID --file {}
   ssh pi sudo cat /etc/rancher/k3s/k3s.yaml | kcx add pi - --server https://pi.lan:6443

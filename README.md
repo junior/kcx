@@ -216,9 +216,9 @@ account that listed the cluster. What each needs:
   security_token`. `OCI_CLI_PROFILE` and `OCI_CLI_AUTH` count, too.
 
 Such a cluster can be written by hand, too, in any profile file. A provider of the
-kind `eks`, `aks`, `gke` or `oke` needs no command. It takes `account`, but for
-`aks`, and `oke` takes `auth`. Its clusters take an `id`, and an `endpoint` when it is
-not the public one: `private` or `dns` for `gke`, and `private`, `vcn-hostname` or
+kind `eks`, `aks`, `gke` or `oke` needs no command, and may name an `account` (not
+`aks`) and an `auth` (only `oke`). Its clusters take an `id`, and an `endpoint` when it
+is not the public one: `private` or `dns` for `gke`, and `private`, `vcn-hostname` or
 `legacy` for `oke`.
 
 kcx before 2.3.0 does not know these keys, and a profile file it cannot read

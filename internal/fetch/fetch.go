@@ -216,6 +216,10 @@ func (r *Runner) runOnce(ctx context.Context, p *profile.Provider, args []string
 	defer cancel()
 	_ = os.Remove(out)
 	cmd := exec.CommandContext(cctx, args[0], args[1:]...)
+	cl := p.Cloud()
+	if cl != nil {
+		cmd = cl.Command(cctx, args)
+	}
 	// A process the command leaves behind holding its output (a helper it
 	// started) would keep kcx waiting past the timeout, and after a command that
 	// succeeded; WaitDelay closes the pipes and returns.
@@ -225,7 +229,6 @@ func (r *Runner) runOnce(ctx context.Context, p *profile.Provider, args []string
 	cmd.Stdout = io.MultiWriter(r.Stdout, &captured)
 	cmd.Stderr = io.MultiWriter(r.Stderr, &captured)
 	env := map[string]string{"KUBECONFIG": out, "KCX_OUT": out}
-	cl := p.Cloud()
 	if cl != nil {
 		// A cloud's tool talks about kcx's temporary file, and warns about its own
 		// setup at every call: shown when it fails, as the message of the error.

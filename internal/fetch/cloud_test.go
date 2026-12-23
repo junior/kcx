@@ -3,10 +3,12 @@ package fetch
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/junior/kcx/v2/internal/profile"
 )
@@ -22,6 +24,7 @@ echo "Warning: To increase security of your API key, add a label" >&2
 case "$FAKE_OCI" in
   refused) printf 'ServiceError:\n{\n    "code": "NotAuthenticated",\n    "message": "The sign-in was refused.",\n    "status": 401\n}\n' >&2; exit 1 ;;
   unreadable) echo "Error parsing configuration file x"; exit 0 ;;
+  slow) exec sleep 30 ;;
 esac
 cat > "$out" <<END
 apiVersion: v1
@@ -84,6 +87,23 @@ id    = "ocid1.cluster.oc1.iad.aaaamadeup"
 		if info, err := os.Stat(file); (err == nil) != (tc.err == "") || err == nil && info.Mode().Perm() != 0o600 {
 			t.Errorf("%q: the kubeconfig: %v, %v", tc.mode, info, err)
 		}
+	}
+
+	// It has the time that a provider's command has.
+	text, _ := os.ReadFile(prof)
+	if err := os.WriteFile(prof, bytes.Replace(text, []byte(`account = "work"`), []byte(`timeout = "300ms"`), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if set, err = profile.Load([]string{prof}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = set.Lookup("api")
+	r := &Runner{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard, Getenv: func(string) string { return "" },
+		Environ: []string{"PATH=" + os.Getenv("PATH"), "FAKE_ARGS=" + argsFile, "FAKE_OCI=slow"}}
+	start := time.Now()
+	err = r.Fetch(context.Background(), Request{Set: set, Cluster: c, Out: filepath.Join(dir, "kubeconfig")})
+	if took := time.Since(start); errText(err) != "oci timed out after 300ms" || took > 10*time.Second {
+		t.Errorf("after %s: %v", took, err)
 	}
 }
 

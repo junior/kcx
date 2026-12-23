@@ -18,10 +18,11 @@ you if you wish.
   provider's standard output to the fetch command's standard input: never a
   command-line argument, never an environment variable, never printed.
 - `kcx cloud`, and a fetch from a cloud, run the cloud's own command line with
-  the sign-in it has, and no shell between. kcx reads no cloud credentials and
-  stores none: the profile file it writes holds each cluster's id, name and
-  region, and which account the tool is to use. An id, an account, a region and
-  a project are checked before they become part of a command.
+  the sign-in it has, and no shell between. (On Windows `az` and `gcloud` are
+  scripts of cmd.exe: there kcx quotes what cmd.exe would act on.) kcx reads no
+  cloud credentials and stores none: the profile file it writes holds each
+  cluster's id, name and region, and which account the tool is to use. An id, an
+  account, a region and a project are checked before they become part of a command.
 - What a cloud cluster's kubeconfig holds is the cloud's choice. For EKS, GKE and
   OKE, and for AKS with Entra ID, it is the command that gets a token with the
   tool's sign-in. For AKS without Entra ID it is a client certificate and its key,

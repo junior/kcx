@@ -190,11 +190,18 @@ func (u unused) Error() string { return string(u) }
 // its own.
 type Run func(ctx context.Context, args []string) (stdout, stderr []byte, err error)
 
+// Command is exec.CommandContext for a command line of the cloud's tool.
+func (c *Cloud) Command(ctx context.Context, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	quoteForScript(cmd)
+	return cmd
+}
+
 // Exec is the Run that runs the program. Its standard input is empty and it has
 // no terminal, so a tool that would ask something stops instead: oci offers to
 // write a config file, and asks for a key's passphrase in every run.
 func (c *Cloud) Exec(ctx context.Context, args []string) (stdout, stderr []byte, err error) {
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd := c.Command(ctx, args)
 	noTerminal(cmd)
 	cmd.Env = os.Environ()
 	for k, v := range c.Env {
@@ -332,6 +339,7 @@ func (c *Cloud) asker(ctx context.Context, run Run) ask {
 		ctx, cancel := context.WithTimeout(ctx, callTimeout)
 		defer cancel()
 		stdout, stderr, err := run(ctx, args)
+		stdout, stderr = asUTF8(stdout), asUTF8(stderr)
 		if err != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return &Failure{Tool: c.Tool, Text: fmt.Sprintf("no answer within %s", callTimeout)}
@@ -370,7 +378,7 @@ func (f *Failure) Error() string {
 
 // Failed is the Failure of a run that wrote output and ended with err.
 func (c *Cloud) Failed(output []byte, err error) *Failure {
-	text, advice := c.message(output)
+	text, advice := c.message(asUTF8(output))
 	f := &Failure{Tool: c.Tool, Text: oneLine(text), Advice: advice, unsigned: advice != ""}
 	if f.Text == "" {
 		f.Text = fmt.Sprintf("failed (%v)", err)

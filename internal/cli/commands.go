@@ -197,7 +197,8 @@ func (a *App) runGuard() error {
 
 // resolve turns what the user typed into a context name: the file
 // configs/NAME.yaml (whatever its context is called), a temp file NAME, a
-// context NAME, or kind-NAME.
+// context NAME, or kind-NAME. A NAME that is none of these but is an alias in the
+// profiles stands for its cluster, so the cluster's own name is resolved.
 func (a *App) resolve(name string) (string, error) {
 	if ctx, ok := a.fileContext(a.lay.PermFile(name)); ok {
 		return ctx, nil
@@ -218,6 +219,11 @@ func (a *App) resolve(name string) (string, error) {
 			if c == candidate {
 				return c, nil
 			}
+		}
+	}
+	if set, err := a.profiles(); err == nil {
+		if c, ok := set.Lookup(name); ok && c.Name != name {
+			return a.resolve(c.Name)
 		}
 	}
 	return "", fmt.Errorf("no context named %s (kcx ls lists them)", name)

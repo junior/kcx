@@ -4,6 +4,15 @@ All notable changes to kcx. The format follows Keep a Changelog; versions
 follow Semantic Versioning. kcx 1.0.0 was a bash script shipped in the
 author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 
+## Unreleased
+
+### Fixed
+
+- A cluster's alias uses the file the cluster already has. kcx looked for a
+  file or a context with the alias's own name, found none, and fetched the
+  cluster again on every `kcx ALIAS`, `kcx run`, `kcx -r` and `kcx shell`,
+  with a login each time where the provider has a secret.
+
 ## 2.2.5 (2026-11-11)
 
 ### Changed

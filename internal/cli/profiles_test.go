@@ -315,6 +315,56 @@ func TestSwitchFetchesFromProfile(t *testing.T) {
 	}
 }
 
+// An alias stands for its cluster wherever a name does: it fetches a cluster
+// that has no file yet, and uses the file once there is one.
+func TestAliasUsesItsClustersFile(t *testing.T) {
+	f := withProfiles(t, "")
+	e, l := f.env, f.lay
+	code, out, errs := runKcx(t, e, "run", "aa", "--", "sh", "-c", `printf '%s' "$KCX_RUN"`)
+	if code != 0 || !strings.Contains(out, "kcx: fetched a (") || !strings.HasSuffix(out, "\na") {
+		t.Fatalf("run aa without a file: %d %q %q", code, out, errs)
+	}
+	f.attemptsAre(t, 1)
+	// The file is there: no command below fetches again.
+	code, out, errs = runKcx(t, e, "run", "aa", "--", "sh", "-c", `printf '%s|%s' "$KCX_RUN" "$KUBECONFIG"`)
+	if code != 0 || !strings.HasPrefix(out, "a|") || !strings.Contains(out+":", ":"+l.PermFile("a")+":") || errs != "" {
+		t.Fatalf("run aa: %d %q %q", code, out, errs)
+	}
+	code, out, errs = runKcx(t, e, "-r", "aa", "--", "sh", "-c", `printf '%s' "$KCX_RO"`)
+	if code != 0 || out != "a (READ-ONLY)" {
+		t.Fatalf("-r aa: %d %q %q", code, out, errs)
+	}
+	code, out, errs = runKcx(t, e, "aa", "--no-probe")
+	if code != 0 || out != "kcx: switched to a\n" || errs != "" {
+		t.Fatalf("kcx aa: %d %q %q", code, out, errs)
+	}
+	se, _ := withFakeShell(t, e)
+	code, out, errs = runKcx(t, se, "shell", "aa")
+	if code != 0 || !strings.Contains(out, "kcx shell for a:") {
+		t.Fatalf("shell aa: %d %q %q", code, out, errs)
+	}
+	f.attemptsAre(t, 1)
+	// What fetches again under the name does so under the alias: credentials that
+	// no longer work, and --refresh.
+	brokenUser(t, l.PermFile("a"))
+	code, out, errs = runKcx(t, e, "aa")
+	if code != 0 || !strings.Contains(out, "the credentials of a failed (getting credentials:") || !strings.Contains(out, "fetched a (") {
+		t.Fatalf("kcx aa with a failing credential plugin: %d %q %q", code, out, errs)
+	}
+	f.attemptsAre(t, 2)
+	if code, _, errs := runKcx(t, e, "aa", "--refresh"); code != 0 {
+		t.Fatalf("kcx aa --refresh: %d %q", code, errs)
+	}
+	f.attemptsAre(t, 3)
+	// A file with the alias's own name still comes first, as it does for any name.
+	writeKubeconfig(t, l.PermFile("aa"), "own", "c", "u", "https://own.example", "")
+	code, out, errs = runKcx(t, e, "aa", "--no-probe")
+	if code != 0 || out != "kcx: switched to own\n" {
+		t.Fatalf("a file called aa: %d %q %q", code, out, errs)
+	}
+	f.attemptsAre(t, 3)
+}
+
 func TestProbeTriggersFetch(t *testing.T) {
 	// A server that refuses the token the fake command writes: the probe answers
 	// 401 and kcx fetches again before switching.

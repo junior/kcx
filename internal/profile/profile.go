@@ -264,7 +264,11 @@ func (s *Set) validate() error {
 		case "command", "oidc":
 		default:
 			if p.Cloud() == nil {
-				return fmt.Errorf("%s: provider %s: kind must be command, oidc or oke, not %q", p.Source, name, p.Kind)
+				var clouds []string
+				for _, cl := range cloud.All {
+					clouds = append(clouds, cl.Kind)
+				}
+				return fmt.Errorf("%s: provider %s: kind must be command, oidc or a cloud's (%s), not %q", p.Source, name, strings.Join(clouds, ", "), p.Kind)
 			}
 		}
 		if err := p.checkKeys(); err != nil {
@@ -348,11 +352,16 @@ func (s *Set) validate() error {
 // checkKeys refuses the keys that mean nothing for the provider's kind, which
 // kcx would otherwise pass over, and an account no tool should be given.
 func (p *Provider) checkKeys() error {
-	if p.Cloud() == nil {
-		if p.Account != "" || p.Auth != "" {
-			return fmt.Errorf("account and auth go with a cloud's kind, such as oke, not with %s", p.Kind)
-		}
+	cl := p.Cloud()
+	switch {
+	case cl == nil && (p.Account != "" || p.Auth != ""):
+		return fmt.Errorf("account and auth go with a cloud's kind, such as oke, not with %s", p.Kind)
+	case cl == nil:
 		return nil
+	case p.Account != "" && len(cl.AccountVars) == 0:
+		return fmt.Errorf("account has no meaning for kind %s, whose clusters' ids name it", p.Kind)
+	case p.Auth != "" && cl.AuthVar == "":
+		return fmt.Errorf("auth has no meaning for kind %s: %s signs in as it is set up", p.Kind, cl.Tool)
 	}
 	for _, k := range []struct {
 		key string
@@ -382,6 +391,8 @@ func (c *Cluster) checkKeys(p *Provider) error {
 		return fmt.Errorf("host and user have no meaning for provider %s of kind %s, which goes by the cluster's id", p.Name, p.Kind)
 	case c.ID == "":
 		return fmt.Errorf("provider %s of kind %s needs the cluster's id (kcx cloud %s adds clusters with theirs)", p.Name, p.Kind, cl.Name)
+	case c.Endpoint != "" && len(cl.Endpoints) == 0:
+		return fmt.Errorf("endpoint has no meaning for kind %s", p.Kind)
 	case c.Endpoint != "" && !slices.Contains(cl.Endpoints, c.Endpoint):
 		return fmt.Errorf("endpoint %q is not one of %s", c.Endpoint, strings.Join(cl.Endpoints, ", "))
 	}

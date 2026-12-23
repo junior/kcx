@@ -1,0 +1,2 @@
+
+aws: [ERROR]: Error loading login session token: Unable to load a existing login session for session arn:aws:iam::111122223333:user/jane, Please reauthenticate with 'aws login'.

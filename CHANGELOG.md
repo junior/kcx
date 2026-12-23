@@ -19,6 +19,10 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
   all, so update it first on every machine that shares your profiles. `cloud`
   is a command from now on: a cluster of exactly that name needs another
   (`kcx mv cloud NEW`).
+- `kcx cloud aws` does the same for Amazon's EKS, through `aws`, in every region
+  the account uses. A cluster's id is its ARN, and kcx refuses a kubeconfig that
+  `aws` wrote for a cluster of the same name in another account. Tested against a
+  stand-in for Amazon's API, and not yet against real clusters.
 - In a profile, a provider of `kind = "oke"` needs no command: its clusters name
   an `id`, and an `endpoint` when it is not the public one, and the provider an
   `account` and an `auth` when `oci` is not to use its own defaults.

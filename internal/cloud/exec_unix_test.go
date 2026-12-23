@@ -27,7 +27,7 @@ func TestExecSession(t *testing.T) {
 	defer cancel()
 	ended := make(chan error, 1)
 	go func() {
-		_, _, err := Exec(ctx, []string{"sh", "-c", `(echo $$; exec sleep 20) >"$1" & wait`, "sh", pipe})
+		_, _, err := oke.Exec(ctx, []string{"sh", "-c", `(echo $$; exec sleep 20) >"$1" & wait`, "sh", pipe})
 		ended <- err
 	}()
 	held, err := os.Open(pipe) // waits until the other end is open

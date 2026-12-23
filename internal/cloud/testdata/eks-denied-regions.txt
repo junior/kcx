@@ -1,0 +1,2 @@
+
+aws: [ERROR]: An error occurred (UnauthorizedOperation) when calling the DescribeRegions operation: You are not authorized to perform this operation. User: arn:aws:iam::111122223333:user/jane is not authorized to perform: ec2:DescribeRegions because no identity-based policy allows the ec2:DescribeRegions action

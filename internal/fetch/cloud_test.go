@@ -87,6 +87,54 @@ id    = "ocid1.cluster.oc1.iad.aaaamadeup"
 	}
 }
 
+// fakeAWS stands in for aws, which looks for a cluster's name in the account it
+// signs in to, and might ask for a command's options where it is set up so.
+const fakeAWS = `#!/bin/sh
+[ "$AWS_CLI_AUTO_PROMPT $AWS_CLI_ERROR_FORMAT" = "off legacy" ] || { echo "it asks" >&2; exit 1; }
+for a in "$@"; do case "$a" in --kubeconfig=*) out="${a#*=}" ;; esac; done
+printf '{"apiVersion": "v1", "kind": "Config", "clusters": [{"name": "arn:aws:eks:us-west-2:%s:cluster/web", "cluster": {"server": "https://192.0.2.1"}}]}' "$FAKE_ACCOUNT" > "$out"
+echo "Added new context to $out"
+`
+
+// A kubeconfig for a cluster of the same name in another account is refused.
+func TestCloudFetchAnotherAccount(t *testing.T) {
+	needsPOSIX(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(fakeAWS), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	prof := filepath.Join(dir, "cloud.toml")
+	if err := os.WriteFile(prof, []byte(`
+[provider.aws]
+kind = "eks"
+[group.aws]
+provider = "aws"
+[cluster.web]
+group = "aws"
+id    = "arn:aws:eks:us-west-2:111122223333:cluster/web"
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, err := profile.Load([]string{prof})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := set.Lookup("web")
+	for account, want := range map[string]string{
+		"111122223333": "",
+		"444455556666": "aws: it signs in to account 444455556666, and the cluster is in 111122223333; a profile of aws's for that account goes in --account, or in the account key of the provider; nothing was imported",
+	} {
+		var out, errb bytes.Buffer
+		r := &Runner{Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb, Getenv: func(string) string { return "" },
+			Environ: []string{"PATH=" + os.Getenv("PATH"), "FAKE_ACCOUNT=" + account, "AWS_CLI_AUTO_PROMPT=on"}}
+		err := r.Fetch(context.Background(), Request{Set: set, Cluster: c, Out: filepath.Join(dir, "kubeconfig")})
+		if errText(err) != want || out.Len() != 0 || errb.String() != "kcx: fetching web (AWS, us-west-2)\n" {
+			t.Errorf("%s: %v, %q, %q", account, err, out.String(), errb.String())
+		}
+	}
+}
+
 func errText(err error) string {
 	if err == nil {
 		return ""

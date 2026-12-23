@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,6 +110,11 @@ func (r *Runner) Fetch(ctx context.Context, req Request) error {
 		outcome, asked, err := r.runOnce(ctx, p, args, prov, req.Out)
 		switch outcome {
 		case OK:
+			if cl := p.Cloud(); cl != nil {
+				if err := cl.Fetched(c.ID, req.Out); err != nil {
+					return fmt.Errorf("%w; nothing was imported", err)
+				}
+			}
 			if prov != nil && prov.Caches() && !r.SecretCache && !asked {
 				_ = prov.Forget(ctx)
 			}
@@ -218,13 +224,15 @@ func (r *Runner) runOnce(ctx context.Context, p *profile.Provider, args []string
 	var captured limitedBuffer
 	cmd.Stdout = io.MultiWriter(r.Stdout, &captured)
 	cmd.Stderr = io.MultiWriter(r.Stderr, &captured)
+	env := map[string]string{"KUBECONFIG": out, "KCX_OUT": out}
 	cl := p.Cloud()
 	if cl != nil {
 		// A cloud's tool talks about kcx's temporary file, and warns about its own
 		// setup at every call: shown when it fails, as the message of the error.
 		cmd.Stdout, cmd.Stderr = &captured, &captured
+		maps.Copy(env, cl.Env)
 	}
-	cmd.Env = withEnv(r.environ(), map[string]string{"KUBECONFIG": out, "KCX_OUT": out})
+	cmd.Env = withEnv(r.environ(), env)
 	if err := cmd.Run(); err != nil {
 		if cctx.Err() == context.DeadlineExceeded {
 			return Failed, asked, fmt.Errorf("%s timed out after %s", args[0], timeout)

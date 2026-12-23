@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -49,6 +50,9 @@ type Cloud struct {
 	// way to sign in from. A cloud has no such choice where they are empty.
 	AccountVars []string
 	AuthVar     string
+	// Env goes over the variables the tool runs with, where the user's settings
+	// could have it ask something or answer in another form.
+	Env map[string]string
 
 	// Parse reads a cluster's id, and says false for what is none of this cloud.
 	// An id is checked here before it becomes part of a command.
@@ -58,6 +62,8 @@ type Cloud struct {
 	list      func(ask ask, a Access, places []string) (Listing, error)
 	get       func(ask ask, a Access, r Ref) (Cluster, error)
 	message   func(output []byte) (text, advice string)
+	// fetched, where a cloud needs it, looks at the kubeconfig a fetch wrote.
+	fetched func(r Ref, file string) error
 	// silent says that the tool prints nothing at all for an empty list.
 	silent bool
 }
@@ -69,12 +75,13 @@ type Ref struct {
 	// Tags tell the cluster from others of its name, the shortest first.
 	Tags []string
 
-	region string // what a command needs beside the id
-	home   string // the part of the cloud whose full list has the cluster
+	name, region string // what a command takes beside the id, or in its place
+	scope        string // the account that has the cluster, where the id says it
+	home         string // the part of the cloud whose full list has the cluster
 }
 
 // All are the clouds kcx knows.
-var All = []*Cloud{oke}
+var All = []*Cloud{eks, oke}
 
 // ByName finds a cloud by the word a person types: its name, or its kind.
 func ByName(word string) *Cloud {
@@ -160,9 +167,13 @@ type Run func(ctx context.Context, args []string) (stdout, stderr []byte, err er
 // Exec is the Run that runs the program. Its standard input is empty and it has
 // no terminal, so a tool that would ask something stops instead: oci offers to
 // write a config file, and asks for a key's passphrase in every run.
-func Exec(ctx context.Context, args []string) (stdout, stderr []byte, err error) {
+func (c *Cloud) Exec(ctx context.Context, args []string) (stdout, stderr []byte, err error) {
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	noTerminal(cmd)
+	cmd.Env = os.Environ()
+	for k, v := range c.Env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
 	cmd.WaitDelay = 2 * time.Second
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -197,6 +208,16 @@ func (c *Cloud) Get(ctx context.Context, run Run, a Access, ids []string) ([]Clu
 func (c *Cloud) FetchArgs(a Access, id, endpoint, out string) []string {
 	r, _ := c.Parse(id)
 	return c.fetchArgs(a, r, endpoint, out)
+}
+
+// Fetched looks at the kubeconfig that the command of FetchArgs wrote to file,
+// and refuses one that is not the cluster's.
+func (c *Cloud) Fetched(id, file string) error {
+	if c.fetched == nil {
+		return nil
+	}
+	r, _ := c.Parse(id)
+	return c.fetched(r, file)
 }
 
 // place is one of the parts of a cloud that a listing goes through.

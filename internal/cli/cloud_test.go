@@ -108,14 +108,15 @@ func (f *fakeCloud) run(_ context.Context, args []string) ([]byte, []byte, error
 	return nil, nil, errors.New("the fake has no answer for " + strings.Join(args, " "))
 }
 
-// cloudFixture is a sandbox where oci is found and the picker is the menu.
+// cloudFixture is a sandbox where every cloud's tool is found and the picker is
+// the menu.
 func cloudFixture(t *testing.T) (env, layout.Layout) {
 	t.Helper()
 	e, l := fixture(t)
 	old := lookPath
 	lookPath = func(name string) (string, error) {
-		if name == "oci" {
-			return "/fake/oci", nil
+		if slices.ContainsFunc(cloud.All, func(cl *cloud.Cloud) bool { return cl.Tool == name }) {
+			return "/fake/" + name, nil
 		}
 		return "", os.ErrNotExist
 	}
@@ -153,8 +154,12 @@ const noTerminal = "no terminal"
 // kcx runs kcx cloud against the fake, with a person who types in, or no
 // terminal at all.
 func (f *fakeCloud) kcx(e env, l layout.Layout, in string, args ...string) result {
+	return kcxCloud(f.run, e, l, in, args...)
+}
+
+func kcxCloud(run cloud.Run, e env, l layout.Layout, in string, args ...string) result {
 	var out, errb, shown bytes.Buffer
-	a := &App{stdin: strings.NewReader(""), stdout: &out, stderr: &errb, getenv: e.get, lay: l, cloudRun: f.run}
+	a := &App{stdin: strings.NewReader(""), stdout: &out, stderr: &errb, getenv: e.get, lay: l, cloudRun: run}
 	if in != noTerminal {
 		term := typed{strings.NewReader(in), &shown}
 		a.term = func() (io.ReadWriteCloser, error) { return term, nil }
@@ -544,7 +549,7 @@ id    = "`+chicago+`3"
 	if c.ID != chicago+"4" || c.Group != "oci-2" || set.ProviderOf(c).Name != "oci-2" || set.Groups["oci"].Source != mine {
 		t.Errorf("%+v", c)
 	}
-	if r := f.kcx(e, l, noTerminal); r.err != "" || r.out != "CLOUD  NAME                TOOL         CLUSTERS\noci    Oracle Cloud (OKE)  oci (found)  7\n" {
+	if r := f.kcx(e, l, noTerminal); r.err != "" || r.out != "CLOUD  NAME                TOOL         CLUSTERS\naws    AWS (EKS)           aws (found)  0\noci    Oracle Cloud (OKE)  oci (found)  7\n" {
 		t.Errorf("kcx cloud: %+v", r)
 	}
 }
@@ -656,7 +661,7 @@ func TestCloudRefusesFirst(t *testing.T) {
 		setup func(e env, l layout.Layout)
 		err   string
 	}{
-		"another cloud":       {args: []string{"aws"}, err: "usage: kcx cloud knows oci (Oracle Cloud), not aws"},
+		"another cloud":       {args: []string{"nosuch"}, err: "usage: kcx cloud knows aws (AWS), oci (Oracle Cloud), not nosuch"},
 		"no cloud":            {args: []string{"--all"}, err: "usage: name the cloud first: kcx cloud ["},
 		"an option":           {args: []string{"oci", "--force"}, err: "usage: unknown option --force: kcx cloud ["},
 		"an option's value":   {args: []string{"oci", "--region"}, err: "usage: --region needs a value"},
@@ -883,7 +888,9 @@ func TestCloudCompletion(t *testing.T) {
 		words []string
 		want  string
 	}{
-		{[]string{"cloud"}, "oci\n"},
+		{[]string{"cloud"}, "aws\noci\n"},
+		{[]string{"cloud", "aws"}, "--all\n--account\n--region\n--readonly\n--dry-run\n"},
+		{[]string{"cloud", "nosuch"}, ""},
 		{[]string{"cloud", "oci"}, "--all\n--account\n--auth\n--region\n--readonly\n--dry-run\n"},
 		{[]string{"cloud", "oci", "--region"}, ""},
 	} {

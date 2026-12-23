@@ -51,15 +51,17 @@ func parseCloud(args []string) (cloudArgs, error) {
 		}
 		return o, usagef("kcx cloud knows %s, not %s", strings.Join(known, ", "), printable(args[0]))
 	}
-	placeOption := "--" + o.cloud.Place
+	placeOption, takes := "--"+o.cloud.Place, cloudOptions(o.cloud)
 	startsID := func(arg string) bool {
 		return slices.ContainsFunc(o.cloud.IDStarts, func(start string) bool { return strings.HasPrefix(arg, start) })
 	}
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
 		option, value, inline := strings.Cut(arg, "=")
-		switch option {
-		case "--account", "--auth", placeOption:
+		if takesValue(option) {
+			if !slices.Contains(takes, option) {
+				return o, usagef("%s has no %s: kcx cloud %s takes %s", o.cloud.Title, option, o.cloud.Name, strings.Join(takes, ", "))
+			}
 			if !inline && i+1 < len(args) {
 				i++
 				value = args[i]
@@ -99,6 +101,25 @@ func parseCloud(args []string) (cloudArgs, error) {
 		return o, usagef("--all adds every cluster: give it, or name the clusters")
 	}
 	return o, nil
+}
+
+// cloudOptions are the options that kcx cloud takes for a cloud.
+func cloudOptions(cl *cloud.Cloud) []string {
+	options := []string{"--all"}
+	if len(cl.AccountVars) > 0 {
+		options = append(options, "--account")
+	}
+	if cl.AuthVar != "" {
+		options = append(options, "--auth")
+	}
+	return append(options, "--"+cl.Place, "--readonly", "--dry-run")
+}
+
+// takesValue says whether option is one that a cloud takes with a value: this one
+// or another.
+func takesValue(option string) bool {
+	return option == "--account" || option == "--auth" ||
+		slices.ContainsFunc(cloud.All, func(cl *cloud.Cloud) bool { return option == "--"+cl.Place })
 }
 
 // cmdCloud is `kcx cloud [CLOUD [NAME|ID...]]`: it lists a cloud's clusters
@@ -151,15 +172,24 @@ func (a *App) cmdCloud(args []string) error {
 
 	a.warn("asking %s for its clusters", cl.Title)
 	ctx, interrupted := untilInterrupt()
-	l, err := cl.List(ctx, a.runTool(), o.access, o.places)
+	l, err := cl.List(ctx, a.runTool(cl), o.access, o.places)
 	if interrupted() {
 		return exitError{130}
 	}
 	if err != nil {
 		return err
 	}
-	for _, m := range l.Missed {
-		a.warn("%s: %v", printable(m.Place), m.Err)
+	for i, m := range l.Missed {
+		if slices.ContainsFunc(l.Missed[:i], func(x cloud.Missed) bool { return x.Err.Error() == m.Err.Error() }) {
+			continue // said with the first of them
+		}
+		where := m.Place
+		for _, x := range l.Missed[i+1:] {
+			if x.Err.Error() == m.Err.Error() {
+				where += ", " + x.Place
+			}
+		}
+		a.warn("%s: %v", printable(where), m.Err)
 	}
 	var short error
 	if n := len(l.Missed); n > 0 {
@@ -178,7 +208,11 @@ func (a *App) cmdCloud(args []string) error {
 		ids = append(ids, o.ids...)
 	case len(l.Clusters) == 0:
 		if short == nil {
-			a.warn("%s lists no cluster in %s; for one whose id you have: kcx cloud %s ID", cl.Title, printable(strings.Join(l.Places, ", ")), cl.Name)
+			where := printable(strings.Join(l.Places, ", "))
+			if n := len(l.Places); n > 5 {
+				where = "any of " + plural(n, cl.Place)
+			}
+			a.warn("%s lists no cluster in %s; for one whose id you have: kcx cloud %s ID", cl.Title, where, cl.Name)
 		}
 	case o.all:
 		for _, c := range l.Clusters {
@@ -225,11 +259,11 @@ func untilInterrupt() (ctx context.Context, interrupted func() bool) {
 }
 
 // runTool is how kcx runs a cloud's tool.
-func (a *App) runTool() cloud.Run {
+func (a *App) runTool(cl *cloud.Cloud) cloud.Run {
 	if a.cloudRun != nil {
 		return a.cloudRun
 	}
-	return cloud.Exec
+	return cl.Exec
 }
 
 // cloudTable is `kcx cloud` alone: the clouds kcx knows, whether their tools are
@@ -248,7 +282,7 @@ func (a *App) cloudTable() error {
 		rows = append(rows, []string{cl.Name, cl.Label, tool, fmt.Sprint(len(a.cloudNames(set, cl, nil).has))})
 	}
 	writeColumns(a.stdout, rows)
-	a.warn("kcx cloud %s lists the clusters there, and adds the ones you mark", cloud.All[0].Name)
+	a.warn("kcx cloud CLOUD lists the clusters there, and adds the ones you mark")
 	return nil
 }
 
@@ -379,19 +413,22 @@ func (a *App) cloudNames(set *profile.Set, cl *cloud.Cloud, list []cloud.Cluster
 	return n
 }
 
-// kubeID is the id of the cluster that a kube file's one context signs in to,
-// from the command that gets its token: "" when it names none of this cloud's.
+// kubeID is the id of the cluster that a kube file's one context signs in to, ""
+// when the file names none of this cloud's: from the command that gets its token,
+// or from the names of its entries, which some tools make out of the id.
 func kubeID(cl *cloud.Cloud, file string) string {
 	cfg, err := kubeconfig.LoadFile(file)
 	if err != nil || len(cfg.Contexts) != 1 {
 		return ""
 	}
-	for _, c := range cfg.Contexts {
+	for name, c := range cfg.Contexts {
+		words := []string{name, c.Cluster, c.AuthInfo}
 		if u := cfg.AuthInfos[c.AuthInfo]; u != nil && u.Exec != nil {
-			for _, arg := range u.Exec.Args {
-				if r, ok := cl.Parse(arg); ok {
-					return r.ID
-				}
+			words = append(u.Exec.Args, words...)
+		}
+		for _, w := range words {
+			if r, ok := cl.Parse(w); ok {
+				return r.ID
 			}
 		}
 	}
@@ -438,9 +475,18 @@ func cloudRows(cl *cloud.Cloud, list []cloud.Cluster, names clusterNames, paint 
 		if names.of(c.ID) != c.Name {
 			notes = append(notes, printable(c.Name)+" in "+cl.Title)
 		}
-		rows = append(rows, picker.Line{Value: c.ID, Cols: []string{paint(cl.Color, names.of(c.ID)), c.Region, printable(c.State), strings.Join(notes, ", ")}})
+		rows = append(rows, picker.Line{Value: c.ID, Cols: []string{paint(cl.Color, names.of(c.ID)), c.Region, stateOf(c), strings.Join(notes, ", ")}})
 	}
 	return rows
+}
+
+// stateOf is a cluster's state for a column: - where the cloud's list does not
+// tell it.
+func stateOf(c cloud.Cluster) string {
+	if c.State == "" {
+		return "-"
+	}
+	return printable(c.State)
 }
 
 // cloudList is the table kcx cloud prints when it does not ask, with the ids for
@@ -456,7 +502,7 @@ func cloudList(list []cloud.Cluster, names clusterNames, ids bool) [][]string {
 		if names.has[c.ID] != "" {
 			in = "yes"
 		}
-		row := []string{names.of(c.ID), c.Region, printable(c.State), in}
+		row := []string{names.of(c.ID), c.Region, stateOf(c), in}
 		if ids {
 			row = append(row, c.ID)
 		}
@@ -550,7 +596,7 @@ func (a *App) addFromCloud(o cloudArgs, list []cloud.Cluster, ids []string) erro
 		return nil
 	}
 	ctx, interrupted := untilInterrupt()
-	clusters, errs := cl.Get(ctx, a.runTool(), o.access, ask)
+	clusters, errs := cl.Get(ctx, a.runTool(cl), o.access, ask)
 	if interrupted() {
 		return exitError{130}
 	}

@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"errors"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,7 +17,8 @@ import (
 const (
 	payg     = "11111111-0000-0000-0000-000000000001"
 	shop     = "/subscriptions/" + payg + "/resourceGroups/web-rg/providers/Microsoft.ContainerService/managedClusters/shop"
-	accounts = "az account list --only-show-errors --output=json"
+	accounts = "az account list --output=json"
+	leftOut  = "WARNING: A few accounts are skipped as they don't have 'Enabled' state. Use '--all' to display them.\n"
 )
 
 // inSub is the command that lists a subscription's clusters.
@@ -83,7 +85,7 @@ func TestAKSFetchArgs(t *testing.T) {
 // clusters keep the name Azure has for them, and one on its way out is left out.
 func TestAKSList(t *testing.T) {
 	o := &lines{t: t, answers: map[string]any{
-		accounts:    testdata(t, "aks-accounts.json"),
+		accounts:    partly{testdata(t, "aks-accounts.json"), leftOut},
 		inSub(payg): testdata(t, "aks-list.json"),
 		inSub("22222222-0000-0000-0000-000000000002"): `[{"id": "` + strings.ReplaceAll(shop, payg, "22222222-0000-0000-0000-000000000002") + `", "name": "shop", "location": "westeurope", "provisioningState": "Deleting"}]`,
 		inSub("44444444-0000-0000-0000-000000000004"): failed(testdata(t, "aks-denied.txt")),
@@ -102,6 +104,9 @@ func TestAKSList(t *testing.T) {
 	}
 	if got := strings.Join(l.Places, ", "); got != "Pay as you go, Lab (2), No rights, Fresh" {
 		t.Errorf("subscriptions: %s", got)
+	}
+	if want := []string{"az leaves out subscriptions that are not enabled: az account list --all shows them"}; !slices.Equal(l.Notes, want) {
+		t.Errorf("notes: %q", l.Notes)
 	}
 	if len(l.Missed) != 1 || l.Missed[0].Place != "No rights" || !strings.HasPrefix(l.Missed[0].Err.Error(), "az: The client 'x' with object id 'y' does not have authorization") {
 		t.Errorf("missed: %v", l.Missed)
@@ -127,14 +132,41 @@ func TestAKSListNamed(t *testing.T) {
 		{[]string{"pay-as-you-go"}, "Pay-As-You-Go", ""},
 		{[]string{three, "dev"}, "Dev (33333333), Dev (22222222)", ""},
 		{[]string{strings.ToUpper(two), "Pay-As-You-Go", "PAY-AS-YOU-GO"}, "Dev (22222222), Pay-As-You-Go", ""},
-		{[]string{"Dev", "nosuch"}, "", "az knows no subscription nosuch: az account list shows those it does"},
-		{[]string{"N/A(tenant level account)"}, "", "az knows no subscription N/A(tenant level account): az account list shows those it does"},
+		{[]string{"Dev", "nosuch"}, "", "az has no enabled subscription nosuch: az account list --all shows them all"},
+		{[]string{"N/A(tenant level account)"}, "", "az has no enabled subscription N/A(tenant level account): az account list --all shows them all"},
 	} {
-		o := &lines{t: t, answers: map[string]any{accounts: list, inSub(payg): "[]", inSub(two): "[]", inSub(three): "[]"}}
+		// Others are left out, which matters where none is named.
+		o := &lines{t: t, answers: map[string]any{accounts: partly{list, leftOut}, inSub(payg): "[]", inSub(two): "[]", inSub(three): "[]"}}
 		l, err := aks.List(context.Background(), o.run, Access{}, c.want)
-		if strings.Join(l.Places, ", ") != c.places || errText(err) != c.failed || len(l.Missed) != 0 || len(o.asked) != 1+len(l.Places) {
-			t.Errorf("%q: %q, %v, %v, asked %q", c.want, l.Places, l.Missed, err, o.asked)
+		if strings.Join(l.Places, ", ") != c.places || errText(err) != c.failed || len(l.Missed) != 0 || len(l.Notes) == 1 != (c.want == nil) || len(o.asked) != 1+len(l.Places) {
+			t.Errorf("%q: %q, %v, %v, notes %q, asked %q", c.want, l.Places, l.Missed, err, l.Notes, o.asked)
 		}
+	}
+}
+
+// Azure writes a location as a word, or as a person does.
+func TestAKSLocation(t *testing.T) {
+	for location, want := range map[string]string{"eastus": "eastus", "East US": "eastus", "West Europe": "westeurope", "eastus2euap": "eastus2euap"} {
+		o := &lines{t: t, answers: map[string]any{accounts: `[{"id": "` + payg + `", "name": "x"}]`, inSub(payg): `[{"id": "` + shop + `", "name": "shop", "location": "` + location + `", "provisioningState": "Succeeded"}]`}}
+		if l, err := aks.List(context.Background(), o.run, Access{}, nil); err != nil || len(l.Clusters) != 1 || l.Clusters[0].Region != want {
+			t.Errorf("%s: %+v, %v", location, l, err)
+		}
+	}
+}
+
+// az keeps its memory of a directory for each person, by the name that Python
+// finds, and kcx switches it off for whoever runs it.
+func TestAZUser(t *testing.T) {
+	vars := map[string]string{"LOGNAME": "one", "USER": "two", "LNAME": "three", "USERNAME": "four"}
+	getenv := func(k string) string { return vars[k] }
+	for _, k := range []string{"LOGNAME", "USER", "LNAME", "USERNAME"} {
+		if got := azUser(getenv); got != vars[k] {
+			t.Errorf("%q, want %q, of %s", got, vars[k], k)
+		}
+		delete(vars, k)
+	}
+	if u, err := user.Current(); err == nil && azUser(getenv) != u.Username {
+		t.Errorf("%q, want %q", azUser(getenv), u.Username)
 	}
 }
 
@@ -158,12 +190,13 @@ func TestAKSListThatFails(t *testing.T) {
 	}{
 		"signed out":            {map[string]any{accounts: testdata(t, "aks-accounts-none.json")}, 0, "az: it is signed in to no subscription; sign in with az login"},
 		"no subscription":       {map[string]any{accounts: `[{"id": "` + one + `", "name": "N/A(tenant level account)", "tenantId": "` + one + `"}]`}, 0, "az: it is signed in to no subscription; sign in with az login"},
+		"none that is enabled":  {map[string]any{accounts: partly{"[]", leftOut}}, 0, "az: it has no subscription that is enabled: az account list --all shows the others"},
 		"over in all of them":   {map[string]any{accounts: list, inSub(one): over, inSub(two): over}, 0, "az: AADSTS700082: The refresh token has expired due to inactivity. The token was issued on 2026-09-01T10:00:00.0000000Z and was inactive for 90.00:00:00; sign in with az login"},
 		"over in one of them":   {map[string]any{accounts: list, inSub(one): over, inSub(two): "[]"}, 1, ""},
 		"no rights in any":      {map[string]any{accounts: list, inSub(one): failed(testdata(t, "aks-denied.txt")), inSub(two): failed(testdata(t, "aks-denied.txt"))}, 2, ""},
 		"az is broken":          {map[string]any{accounts: failed("ERROR: The command failed with an unexpected error. Here is the traceback:\nERROR: [Errno 13] Permission denied: '/x'\n")}, 0, "az: [Errno 13] Permission denied: '/x'"},
 		"no list":               {map[string]any{accounts: list, inSub(one): "null", inSub(two): "[]"}, 1, ""},
-		"an odd location":       {map[string]any{accounts: list, inSub(one): `[{"id": "` + strings.Replace(shop, payg, one, 1) + `", "name": "x", "location": "East US"}]`, inSub(two): "[]"}, 1, ""},
+		"an odd location":       {map[string]any{accounts: list, inSub(one): `[{"id": "` + strings.Replace(shop, payg, one, 1) + `", "name": "x", "location": "east/us"}]`, inSub(two): "[]"}, 1, ""},
 		"an id of another form": {map[string]any{accounts: list, inSub(one): `[{"id": "/x", "name": "x", "location": "eastus"}]`, inSub(two): "[]"}, 1, ""},
 		"another's cluster":     {map[string]any{accounts: list, inSub(one): `[{"id": "` + shop + `", "name": "x", "location": "eastus"}]`, inSub(two): "[]"}, 1, ""},
 	} {

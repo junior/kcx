@@ -23,7 +23,7 @@ func armID(sub, group, name string) string {
 // spelling; one named inner is private.
 func azLines(t *testing.T, one, two []string) *toolLines {
 	l := &toolLines{t: t, answers: map[string]string{
-		"az account list --only-show-errors --output=json": `[{"id": "` + subOne + `", "name": "Pay-As-You-Go", "tenantId": "t"}, {"id": "` + subTwo + `", "name": "Dev", "tenantId": "t"}]`,
+		"az account list --output=json": `[{"id": "` + subOne + `", "name": "Pay-As-You-Go", "tenantId": "t"}, {"id": "` + subTwo + `", "name": "Dev", "tenantId": "t"}]`,
 	}}
 	for sub, clusters := range map[string][]string{subOne: one, subTwo: two} {
 		list := []map[string]string{}
@@ -130,7 +130,7 @@ func TestCloudAzureRefuses(t *testing.T) {
 			t.Errorf("%s: %+v, asked %q", arg, r, f.asked)
 		}
 	}
-	if r := kcxCloud(f.run, e, l, noTerminal, "azure", "--subscription=nosuch"); r.err != "az knows no subscription nosuch: az account list shows those it does" {
+	if r := kcxCloud(f.run, e, l, noTerminal, "azure", "--subscription=nosuch"); r.err != "az has no enabled subscription nosuch: az account list --all shows them all" {
 		t.Errorf("%+v", r)
 	}
 }

@@ -158,7 +158,7 @@ without a terminal to ask on, kcx prints the list and changes nothing.
 | Command | Clusters | Through | Where it looks |
 | --- | --- | --- | --- |
 | `kcx cloud aws` | Amazon's EKS | `aws` | every region the account uses; `--region us-east-1` for one |
-| `kcx cloud azure` | Azure's AKS | `az` | every subscription; `--subscription NAME` for one |
+| `kcx cloud azure` | Azure's AKS | `az` | every enabled subscription; `--subscription NAME` for one |
 | `kcx cloud gcp` | Google's GKE | `gcloud` | gcloud's current project; `--project ID` for another |
 | `kcx cloud oci` | Oracle's OKE | `oci` | every region the account uses, and every compartment it may see; `--region us-ashburn-1` for one |
 

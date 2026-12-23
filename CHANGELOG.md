@@ -22,7 +22,7 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 - `kcx cloud aws` does the same for Amazon's EKS, through `aws`, in every region
   the account uses. A cluster's id is its ARN, and kcx refuses a kubeconfig that
   `aws` wrote for a cluster of the same name in another account.
-- `kcx cloud azure` does the same for Azure's AKS, through `az`, in every
+- `kcx cloud azure` does the same for Azure's AKS, through `az`, in every enabled
   subscription it is signed in to; `--subscription` names one. Where a cluster
   takes sign-ins of Entra ID and Azure's `kubelogin` is missing, the fetch says so.
 - `kcx cloud gcp` does the same for Google's GKE, through `gcloud`, in its current

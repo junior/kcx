@@ -48,7 +48,7 @@ func TestExec(t *testing.T) {
 func TestEnv(t *testing.T) {
 	want := map[string]string{
 		"aws":   "AWS_CLI_AUTO_PROMPT=off AWS_CLI_ERROR_FORMAT=legacy",
-		"azure": "AZURE_DEFAULTS_GROUP= AZURE_DEFAULTS_LOCATION=",
+		"azure": "AZURE_CORE_ONLY_SHOW_ERRORS=no AZURE_DEFAULTS_GROUP= AZURE_DEFAULTS_LOCATION= AZURE_LOCAL_CONTEXT_" + strings.ToUpper(azUser(os.Getenv)) + "=off",
 		"gcp":   "CLOUDSDK_CORE_DISABLE_PROMPTS=1 CLOUDSDK_CORE_SHOULD_PROMPT_TO_ENABLE_API=false CLOUDSDK_CORE_USER_OUTPUT_ENABLED=true CLOUDSDK_CORE_VERBOSITY=warning USE_GKE_GCLOUD_AUTH_PLUGIN=True",
 	}
 	for _, cl := range All {

@@ -1,7 +1,11 @@
 package cloud
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"os"
+	"os/user"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,15 +25,36 @@ var aks = &Cloud{
 	Place:      "subscription",
 	PlaceForm:  "Pay-As-You-Go",
 	ValidPlace: validSubscription,
-	// A group or a location that az is set to use by default would narrow a list,
-	// and nothing would say so.
-	Env:       map[string]string{"AZURE_DEFAULTS_GROUP": "", "AZURE_DEFAULTS_LOCATION": ""},
+	Env: map[string]string{
+		// A group or a location that az is set to use by default, or remembers from the
+		// last command in this directory, would narrow a list, and nothing would say so.
+		"AZURE_DEFAULTS_GROUP":    "",
+		"AZURE_DEFAULTS_LOCATION": "",
+		"AZURE_LOCAL_CONTEXT_" + strings.ToUpper(azUser(os.Getenv)): "off",
+		// azPartial reads a warning.
+		"AZURE_CORE_ONLY_SHOW_ERRORS": "no",
+	},
 	Parse:     aksParse,
 	fetchArgs: aksFetchArgs,
 	list:      aksList,
 	get:       aksGet,
 	message:   azMessage,
+	partial:   azPartial,
 	warning:   aksWarning,
+}
+
+// azUser is the person at the machine as az, a program in Python, finds the name:
+// az has a setting of its own for each.
+func azUser(getenv func(string) string) string {
+	for _, v := range []string{"LOGNAME", "USER", "LNAME", "USERNAME"} {
+		if name := getenv(v); name != "" {
+			return name
+		}
+	}
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
 }
 
 const (
@@ -70,6 +95,16 @@ func az(words ...string) []string {
 	return append(append([]string{"az"}, words...), "--only-show-errors")
 }
 
+// errLeftOut is az's warning that its list of subscriptions is not all of them.
+var errLeftOut = errors.New("az leaves out subscriptions that are not enabled: az account list --all shows them")
+
+func azPartial(stderr []byte) error {
+	if bytes.Contains(stderr, []byte("are skipped as they don't have 'Enabled' state")) {
+		return errLeftOut
+	}
+	return nil
+}
+
 // azJSON is az for an answer kcx can read, whatever the user's settings say.
 func azJSON(words ...string) []string { return append(az(words...), "--output=json") }
 
@@ -85,7 +120,10 @@ func aksList(ask ask, _ Access, want []string) (Listing, error) {
 		Name   string `json:"name"`
 		Tenant string `json:"tenantId"`
 	}
-	if err := ask(&subs, azJSON("account", "list")); err != nil {
+	// With its warnings, for the one of azPartial.
+	err := ask(&subs, []string{"az", "account", "list", "--output=json"})
+	leftOut := errors.Is(err, errLeftOut)
+	if err != nil && !leftOut {
 		return Listing{}, err
 	}
 	var places []place
@@ -97,7 +135,10 @@ func aksList(ask ask, _ Access, want []string) (Listing, error) {
 			times[s.Name]++
 		}
 	}
-	if len(places) == 0 {
+	switch {
+	case len(places) == 0 && leftOut:
+		return Listing{}, &Failure{Tool: "az", Text: "it has no subscription that is enabled: az account list --all shows the others"}
+	case len(places) == 0:
 		return Listing{}, &Failure{Tool: "az", Text: "it is signed in to no subscription", Advice: azSignIn}
 	}
 	if len(want) > 0 {
@@ -114,7 +155,7 @@ func aksList(ask ask, _ Access, want []string) (Listing, error) {
 				}
 			}
 			if !known {
-				return Listing{}, fmt.Errorf("az knows no subscription %s: az account list shows those it does", oneLine(w))
+				return Listing{}, fmt.Errorf("az has no enabled subscription %s: az account list --all shows them all", oneLine(w))
 			}
 		}
 	}
@@ -123,7 +164,11 @@ func aksList(ask ask, _ Access, want []string) (Listing, error) {
 			places[i].name += " (" + p.id[:8] + ")"
 		}
 	}
-	return gather(places, func(p place) ([]Cluster, error) { return aksIn(ask, p.id) }), nil
+	l := gather(places, func(p place) ([]Cluster, error) { return aksIn(ask, p.id) })
+	if leftOut && len(want) == 0 {
+		l.Notes = append(l.Notes, errLeftOut.Error())
+	}
+	return l, nil
 }
 
 // aksIn lists the clusters of a subscription, by the list of its resources that
@@ -147,6 +192,7 @@ func aksIn(ask ask, sub string) ([]Cluster, error) {
 	for _, x := range ans {
 		r, ok := aksParse(x.ID)
 		state := strings.ToLower(x.State)
+		x.Location = strings.ToLower(strings.ReplaceAll(x.Location, " ", "")) // East US is eastus
 		switch {
 		case !ok || r.scope != sub || !ValidRegion(x.Location):
 			odd = fmt.Errorf("a cluster has an id or a location kcx does not know the form of: %s", oneLine(x.ID+" "+x.Location))

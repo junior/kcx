@@ -141,6 +141,41 @@ func TestGKEListNamed(t *testing.T) {
 	}
 }
 
+// Where the service is off in the project asked about, that has no clusters. Google
+// may name the project by its number, and it may be another one whose service is
+// off: then nobody knows about the clusters.
+func TestGKEOff(t *testing.T) {
+	const as = " --account=jane@example.com"
+	for name, c := range map[string]struct {
+		project string // the one Google names
+		about   any    // what gcloud says of the one asked about
+		none    bool   // it has no clusters
+	}{
+		"by its id":             {"no-api", nil, true},
+		"by its number":         {"123456789012", `{"projectId": "no-api", "projectNumber": "123456789012"}`, true},
+		"by a number, bare":     {"123456789012", `{"projectNumber": 123456789012}`, true},
+		"another, by its id":    {"shop-dev", `{"projectNumber": "123456789012"}`, false},
+		"another, by number":    {"210987654321", `{"projectNumber": "123456789012"}`, false},
+		"one kcx may not see":   {"123456789012", failed("ERROR: (gcloud.projects.describe) ResponseError: code=403, message=No.\n"), false},
+		"one without a number":  {"123456789012", `{"projectId": "no-api"}`, false},
+		"one that begins alike": {"no-api-2", `{"projectNumber": "123456789012"}`, false},
+	} {
+		answers := map[string]any{inProject("no-api") + as: failed(strings.ReplaceAll(testdata(t, "gke-off.txt"), "no-api", c.project))}
+		if c.about != nil {
+			answers["gcloud projects describe no-api --format=json"+as] = c.about
+		}
+		o := &lines{t: t, answers: answers}
+		l, err := gke.List(context.Background(), o.run, Access{Account: "jane@example.com"}, []string{"no-api"})
+		r, _ := gke.Parse("gke_no-api_us-central1_x")
+		if err != nil || l.Covers(r) != c.none || len(l.Notes) == 1 != c.none || len(l.Missed) == 0 != c.none {
+			t.Errorf("%s: %+v, %v", name, l, err)
+		}
+		if want := "gcloud: Kubernetes Engine API has not been used in project " + c.project + " before or it is disabled. Enable it by visiting "; !c.none && !strings.HasPrefix(l.Missed[0].Err.Error(), want) {
+			t.Errorf("%s: %v", name, l.Missed[0].Err)
+		}
+	}
+}
+
 func TestGKEListThatFails(t *testing.T) {
 	for name, c := range map[string]struct {
 		access  Access

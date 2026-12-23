@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -139,8 +140,9 @@ func gkeList(ask ask, a Access, projects []string) (Listing, error) {
 }
 
 // gkeOff is Google's message where the service that runs clusters was never used
-// in a project, or is switched off.
-var gkeOff = regexp.MustCompile(`API has not been used in project \S+ before or it is disabled`)
+// in a project, or is switched off. That need not be the project asked about: it
+// may be the one a service account belongs to, or the one that pays for the call.
+var gkeOff = regexp.MustCompile(`API has not been used in project (\S+) before or it is disabled`)
 
 func gkeIn(ask ask, a Access, project string) ([]Cluster, error) {
 	var ans []struct {
@@ -149,8 +151,10 @@ func gkeIn(ask ask, a Access, project string) ([]Cluster, error) {
 		Status   string `json:"status"`
 	}
 	err := ask(&ans, gcloud(a, "container", "clusters", "list", "--project="+project, "--format=json"))
-	if f := (*Failure)(nil); errors.As(err, &f) && gkeOff.MatchString(f.Text) {
-		return nil, unused("its Kubernetes Engine API is not enabled, so it has no clusters")
+	if f := (*Failure)(nil); errors.As(err, &f) {
+		if m := gkeOff.FindStringSubmatch(f.Text); m != nil && (m[1] == project || m[1] == gkeNumber(ask, a, project)) {
+			return nil, unused("its Kubernetes Engine API is not enabled, so it has no clusters")
+		}
 	}
 	if err == nil && ans == nil {
 		err = &Failure{Tool: "gcloud", Text: "its answer holds no list of clusters"}
@@ -167,6 +171,18 @@ func gkeIn(ask ask, a Access, project string) ([]Cluster, error) {
 		}
 	}
 	return found, err
+}
+
+// gkeNumber is a project's number, by which Google names the project in some of its
+// messages, or "" where this sign-in may not see it.
+func gkeNumber(ask ask, a Access, project string) string {
+	var ans struct {
+		Number json.Number `json:"projectNumber"`
+	}
+	if err := ask(&ans, gcloud(a, "projects", "describe", project, "--format=json")); err != nil {
+		return ""
+	}
+	return ans.Number.String()
 }
 
 // gkeGet describes one cluster. gcloud takes its endpoint, an address that may be

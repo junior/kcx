@@ -53,8 +53,8 @@ One cluster per command or per shell, and read-only
 
 Profiles: the clusters a machine may fetch
   ~/.config/kcx/profiles/*.toml (KCX_PROFILES overrides), in groups, each through a
-  provider command and a secret provider. kcx ships none; kcx profile check validates
-  yours.
+  provider command and a secret provider, or a cloud's own tool. kcx ships none;
+  kcx profile check validates yours, and kcx cloud writes them for a cloud's clusters.
   kcx fetch NAME...           fetch these clusters' kubeconfigs (a refresh when the file exists)
   kcx fetch --all             every profile cluster that has a file, current context kept
   kcx fetch --group G         every cluster of group G
@@ -65,6 +65,19 @@ Profiles: the clusters a machine may fetch
   kcx profile check           read the profiles and report mistakes
   kcx secret status|refresh|forget [PROVIDER]
                               talk to a secret provider; never prints a secret
+  kcx cloud                   the clouds kcx knows, and whether their tools are here
+  kcx cloud CLOUD [NAME|ID...]
+                              list the cloud's clusters through its own tool, with the
+                              sign-in that has, and add the ones you mark, or name, to
+                              cloud.toml in the profiles directory; kcx NAME fetches one
+                              at its first use. CLOUD is oci: Oracle's OKE
+      --all                   add every cluster kcx does not have
+      --region R              look in this region, not in all; can be given again
+      --account A             an account the tool knows (oci: a profile of its config)
+      --auth TYPE             how the tool signs in (oci: security_token for a browser
+                              session)
+      --readonly              add them as read-only by default
+      --dry-run               print what would be added, and write nothing
 
 Permanent clusters, one file each in ~/.kube/configs
   kcx add NAME FILE           import the kubeconfig in FILE as NAME
@@ -117,6 +130,7 @@ Agents
   --context NAME or kcx run NAME -- CMD, and use kcx -r for anything that only reads.
 
 Examples
+  kcx cloud oci
   kcx add eks-lab -- aws eks update-kubeconfig --name lab --region us-west-2
   kcx add oke-lab -- oci ce cluster create-kubeconfig --cluster-id ID --file {}
   ssh pi sudo cat /etc/rancher/k3s/k3s.yaml | kcx add pi - --server https://pi.lan:6443

@@ -8,6 +8,17 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 
 ### Added
 
+- `kcx cloud oci` lists the clusters of an Oracle Cloud account (OKE), in every
+  region it uses and every compartment it may see, and adds the ones you mark,
+  or name, to `cloud.toml` in the profiles directory. Each is then a profile
+  cluster, fetched at its first use. The work is done by Oracle's own `oci`
+  with the sign-in it has, an API key or a browser session; kcx reads and stores
+  no cloud credentials. `--all`, `--region`, `--account`, `--auth`, `--readonly`
+  and `--dry-run` are its options, and `kcx cloud` alone shows the clouds kcx
+  knows. kcx before 2.3.0 cannot read `cloud.toml` and then loads no profile at
+  all, so update it first on every machine that shares your profiles. `cloud`
+  is a command from now on: a cluster of exactly that name needs another
+  (`kcx mv cloud NEW`).
 - In a profile, a provider of `kind = "oke"` needs no command: its clusters name
   an `id`, and an `endpoint` when it is not the public one, and the provider an
   `account` and an `auth` when `oci` is not to use its own defaults.

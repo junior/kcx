@@ -20,8 +20,8 @@ you if you wish.
 - `kcx cloud`, and a fetch from a cloud, run the cloud's own command line with
   the sign-in it has, and no shell between. kcx reads no cloud credentials and
   stores none: the profile file it writes holds each cluster's id, name and
-  region, and which account the tool is to use. An id, a region and an account
-  are checked before they become part of a command.
+  region, and which account the tool is to use. An id, an account, a region and
+  a project are checked before they become part of a command.
 - The read-only shell (`kcx -r`, and `kcx run` or `kcx shell` on a read-only
   group) reaches the cluster through a local proxy that refuses, before
   anything leaves the machine, every request other than GET, HEAD and OPTIONS,

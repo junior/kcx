@@ -418,8 +418,8 @@ aliases = ["nick"]
 	writeKubeconfig(t, l.TempFile("t1", "lab"), "k3d-x", "k3d-x", "k3d-x", "https://t1.example.test:6443", "")
 	long := strings.Repeat("long-", 14) + "name"
 	names := []struct{ cloud, kcx string }{
-		{"alpha", "alpha-us-chicago-1-aaaa10"}, // a cluster file, and ALPHA before it in the list
-		{"ALPHA", "ALPHA-us-chicago-1"},
+		{"alpha", "alpha-us-chicago-1-aaaa10"}, // a cluster file, and ALPHA beside it in the list
+		{"ALPHA", "ALPHA-us-chicago-1-aaaa11"},
 		{"taken", "taken-us-chicago-1"}, // a profile cluster, in another case
 		{"nick", "nick-us-chicago-1"},   // an alias
 		{"stray", "stray-us-chicago-1"}, // another tool's context
@@ -432,8 +432,8 @@ aliases = ["nick"]
 		{"My \"cluster\"\n[provider.x]", "My-cluster-provider.x"},
 		{"r\u00e9seau", "r-seau"},
 		{"---", "cluster-us-chicago-1-aaaa23"}, // two without a name of use are the same name twice
-		{"", "cluster-us-chicago-1"},
-		{long, "long-long-long-long-long-long-long-long-long-long-us-chicago-1"}, // as are two that are cut
+		{"", "cluster-us-chicago-1-aaaa24"},
+		{long, "long-long-long-long-long-long-long-long-lon-us-chicago-1-aaaa25"}, // as are two that are cut
 		{long + "2", "long-long-long-long-long-long-long-long-lon-us-chicago-1-aaaa26"},
 	}
 	f := &fakeCloud{}

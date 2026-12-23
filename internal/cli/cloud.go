@@ -378,11 +378,13 @@ func (a *App) cloudNames(set *profile.Set, cl *cloud.Cloud, list []cloud.Cluster
 		n.would[c.ID] = name
 		take(name)
 	}
-	// Counted over the whole list, those kcx has too, so that a cluster is offered
-	// under the same name the next time.
-	times := map[string]int{}
+	// The clusters of one name, over the whole list and those kcx has too, so that
+	// each is offered under the same name the next time.
+	same := map[string][]cloud.Ref{}
+	key := func(c cloud.Cluster) string { return strings.ToLower(fitName(c.Name, "")) }
 	for _, c := range list {
-		times[strings.ToLower(fitName(c.Name, ""))]++
+		ref, _ := cl.Parse(c.ID)
+		same[key(c)] = append(same[key(c)], ref)
 	}
 	var clash []cloud.Cluster
 	for _, c := range list {
@@ -391,7 +393,7 @@ func (a *App) cloudNames(set *profile.Set, cl *cloud.Cloud, list []cloud.Cluster
 		case n.has[c.ID] != "":
 		case files[c.ID] != "":
 			give(c, files[c.ID])
-		case times[strings.ToLower(name)] == 1 && free(name):
+		case len(same[key(c)]) == 1 && free(name):
 			give(c, name)
 		default:
 			clash = append(clash, c)
@@ -400,8 +402,10 @@ func (a *App) cloudNames(set *profile.Set, cl *cloud.Cloud, list []cloud.Cluster
 	for _, c := range clash {
 		ref, _ := cl.Parse(c.ID)
 		name, tag := "", ""
-		for _, tag = range ref.Tags {
-			if name = fitName(c.Name, tag); free(name) {
+		// All of one name get the same kind of tag: the first that no two share.
+		for i := range ref.Tags {
+			tag = ref.Tags[i]
+			if name = fitName(c.Name, tag); free(name) && allDiffer(same[key(c)], i) {
 				break
 			}
 		}
@@ -411,6 +415,18 @@ func (a *App) cloudNames(set *profile.Set, cl *cloud.Cloud, list []cloud.Cluster
 		give(c, name)
 	}
 	return n
+}
+
+// allDiffer says whether no two of the clusters have the same tag at place i.
+func allDiffer(refs []cloud.Ref, i int) bool {
+	seen := map[string]bool{}
+	for _, r := range refs {
+		if seen[r.Tags[i]] {
+			return false
+		}
+		seen[r.Tags[i]] = true
+	}
+	return true
 }
 
 // kubeID is the id of the cluster that a kube file's one context signs in to, ""

@@ -48,7 +48,8 @@ func azLines(t *testing.T, one, two []string) *toolLines {
 }
 
 // kcx cloud azure: the clusters of every subscription, those of one name told
-// apart by their resource group, and then by their subscription.
+// apart by their resource group, and by the subscription too where two groups have
+// the same name.
 func TestCloudAzure(t *testing.T) {
 	e, l := cloudFixture(t)
 	f := azLines(t, []string{"Web-RG/aks", "prod/aks", "prod/Shop", "prod/inner Creating"}, []string{"prod/aks", "lab/old Stopped", "lab/going Deleting"})
@@ -58,8 +59,8 @@ func TestCloudAzure(t *testing.T) {
 	}
 	want := []string{"NAME|REGION|STATE|IN-KCX|ID|CLOUD-NAME",
 		row("Shop", "succeeded", subOne, "prod", "Shop"),
-		row("aks-prod", "succeeded", subOne, "prod", "aks"),
-		row("aks-web-rg", "succeeded", subOne, "web-rg", "aks"),
+		row("aks-prod-11111111", "succeeded", subOne, "prod", "aks"),
+		row("aks-web-rg-11111111", "succeeded", subOne, "web-rg", "aks"),
 		row("inner", "creating", subOne, "prod", "inner"),
 		row("aks-prod-22222222", "succeeded", subTwo, "prod", "aks"),
 		row("old", "succeeded", subTwo, "lab", "old"),

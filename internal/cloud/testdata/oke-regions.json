@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "is-home-region": true,
+      "region-key": "ORD",
+      "region-name": "us-chicago-1",
+      "status": "READY"
+    },
+    {
+      "is-home-region": false,
+      "region-key": "IAD",
+      "region-name": "us-ashburn-1",
+      "status": "READY"
+    }
+  ]
+}

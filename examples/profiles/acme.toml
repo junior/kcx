@@ -2,8 +2,9 @@
 # through a provider command and a secret provider. kcx ships no profile of its
 # own; copy this to ~/.config/kcx/profiles/ and make it yours. Names are made up.
 #
-# Templates may use {name} (the cluster's short name), {host}, {user}, {out} (the
-# file the command must write) and {env.VAR}. A list of templates means: the
+# Templates may use {name} (the cluster's short name), {host}, {user}, {site} and
+# {id} (the cluster's own keys; {id} needs kcx 2.3.0), {out} (the file the
+# command must write) and {env.VAR}. A list of templates means: the
 # first that renders to something non-empty. In `host` and `user`, an entry that
 # names an unset or empty variable is skipped, so "svc-{env.USER}" without USER
 # is never the user "svc-"; with no entry left, the fetch stops and names the
@@ -34,6 +35,21 @@ command = ["gcloud", "container", "clusters", "get-credentials", "{name}", "--re
 
 [provider.aks]
 command = ["az", "aks", "get-credentials", "--name", "{name}", "--resource-group", "{env.AZ_GROUP}", "--file", "{out}"]
+
+# Oracle's OKE is built in from kcx 2.3.0 on, through oci: no command, only the
+# cluster's id. kcx cloud oci writes such clusters for you, in cloud.toml. (An
+# older kcx refuses a file with these keys, so they are comments here.)
+# [provider.oke]
+# kind    = "oke"
+# account = "work"             # a profile of oci's config file; default: oci's own
+# auth    = "security_token"   # a browser session; default: the API key
+#
+# [cluster.oke-lab]
+# group    = "cloud"
+# provider = "oke"
+# site     = "us-ashburn-1"
+# id       = "ocid1.cluster.oc1.iad.aaaaexample"
+# endpoint = "private"         # or vcn-hostname, legacy; default: public
 
 # A group's label is what the picker shows for it; its colour paints the group's
 # rows there (red, green, yellow, blue, magenta, cyan, white). Groups, sites and

@@ -4,9 +4,10 @@
 //
 // A profile has three kinds of table:
 //
-//	[provider.NAME]   how a kubeconfig is obtained: kind, command, secret, templates
+//	[provider.NAME]   how a kubeconfig is obtained: a command with its secret and
+//	                  templates, or a cloud kcx knows (kind = "oke") and the account
 //	[group.NAME]      defaults for a set of clusters: provider, label, color, readonly
-//	[cluster.NAME]    one cluster: group, site, aliases, overrides
+//	[cluster.NAME]    one cluster: group, site, aliases, overrides, its id in a cloud
 //
 // Several files are read in sorted order and merged; a name defined twice is an
 // error, so a machine's lists cannot shadow one another.
@@ -25,6 +26,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/junior/kcx/v2/internal/cloud"
 	"github.com/junior/kcx/v2/internal/layout"
 )
 
@@ -65,6 +67,10 @@ type Provider struct {
 	UserName    string   `toml:"user_name"`
 	Rejected    string   `toml:"rejected"`
 	Timeout     string   `toml:"timeout"`
+	// A cloud kcx knows: the account of its tool to use, and the way to sign in,
+	// each the tool's own default when empty.
+	Account string `toml:"account"`
+	Auth    string `toml:"auth"`
 	// OIDC kind, reserved for the next build.
 	Issuer   string `toml:"issuer"`
 	ClientID string `toml:"client_id"`
@@ -79,6 +85,13 @@ func (p *Provider) RejectedRE() *regexp.Regexp { return p.rejected }
 
 // TimeoutDuration is the parsed `timeout`, 0 for none.
 func (p *Provider) TimeoutDuration() time.Duration { return p.timeout }
+
+// Cloud is the cloud whose tool fetches for this provider, nil when it runs a
+// command of the profile's.
+func (p *Provider) Cloud() *cloud.Cloud { return cloud.ByKind(p.Kind) }
+
+// Access is how the cloud's tool signs in for this provider.
+func (p *Provider) Access() cloud.Access { return cloud.Access{Account: p.Account, Auth: p.Auth} }
 
 // Group is a set of clusters with shared defaults.
 type Group struct {
@@ -112,6 +125,8 @@ type Cluster struct {
 	User     Template `toml:"user"`
 	Provider string   `toml:"provider"`
 	Readonly *bool    `toml:"readonly"`
+	ID       string   `toml:"id"`       // the cluster's own id in its cloud
+	Endpoint string   `toml:"endpoint"` // a cloud's cluster: public, private, ...
 	Source   string   `toml:"-"`
 }
 
@@ -169,7 +184,24 @@ func Files(sources []string) ([]string, error) {
 
 // Load reads and merges the profile files. The first error stops it: a profile
 // with a mistake is not half-used.
-func Load(files []string) (*Set, error) {
+func Load(files []string) (*Set, error) { return load(files, os.ReadFile) }
+
+// LoadWith is Load with the file at path holding data, whatever is on disk: how
+// a change to a profile file is tried before it is written. One mistake in one
+// file, or a name that another file has, would stop every profile.
+func LoadWith(files []string, path string, data []byte) (*Set, error) {
+	if !slices.Contains(files, path) {
+		files = append(slices.Clone(files), path)
+	}
+	return load(files, func(f string) ([]byte, error) {
+		if f == path {
+			return data, nil
+		}
+		return os.ReadFile(f)
+	})
+}
+
+func load(files []string, read func(string) ([]byte, error)) (*Set, error) {
 	set := &Set{
 		Providers: map[string]*Provider{},
 		Groups:    map[string]*Group{},
@@ -178,7 +210,7 @@ func Load(files []string) (*Set, error) {
 		Files:     files,
 	}
 	for _, f := range files {
-		data, err := os.ReadFile(f)
+		data, err := read(f)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}
@@ -231,7 +263,12 @@ func (s *Set) validate() error {
 			p.Kind = "command"
 		case "command", "oidc":
 		default:
-			return fmt.Errorf("%s: provider %s: kind must be command or oidc, not %q", p.Source, name, p.Kind)
+			if p.Cloud() == nil {
+				return fmt.Errorf("%s: provider %s: kind must be command, oidc or oke, not %q", p.Source, name, p.Kind)
+			}
+		}
+		if err := p.checkKeys(); err != nil {
+			return fmt.Errorf("%s: provider %s: %w", p.Source, name, err)
 		}
 		if p.Kind == "command" && len(p.Command) == 0 {
 			return fmt.Errorf("%s: provider %s: a command provider needs a command", p.Source, name)
@@ -285,8 +322,12 @@ func (s *Set) validate() error {
 		if provider == "" {
 			return fmt.Errorf("%s: cluster %s has no provider: set one on it or on group %s", c.Source, name, c.Group)
 		}
-		if _, ok := s.Providers[provider]; !ok {
+		p, ok := s.Providers[provider]
+		if !ok {
 			return fmt.Errorf("%s: cluster %s names provider %s, which no profile defines", c.Source, name, provider)
+		}
+		if err := c.checkKeys(p); err != nil {
+			return fmt.Errorf("%s: cluster %s: %w", c.Source, name, err)
 		}
 		for _, alias := range c.Aliases {
 			if !layout.ValidName(alias) {
@@ -300,6 +341,51 @@ func (s *Set) validate() error {
 			}
 			s.aliases[alias] = name
 		}
+	}
+	return nil
+}
+
+// checkKeys refuses the keys that mean nothing for the provider's kind, which
+// kcx would otherwise pass over, and an account no tool should be given.
+func (p *Provider) checkKeys() error {
+	if p.Cloud() == nil {
+		if p.Account != "" || p.Auth != "" {
+			return fmt.Errorf("account and auth go with a cloud's kind, such as oke, not with %s", p.Kind)
+		}
+		return nil
+	}
+	for _, k := range []struct {
+		key string
+		set bool
+	}{
+		{"command", len(p.Command) > 0}, {"secret", p.Secret != ""}, {"host", len(p.Host) > 0}, {"user", len(p.User) > 0},
+		{"rejected", p.Rejected != ""}, {"issuer", p.Issuer != ""}, {"client_id", p.ClientID != ""},
+	} {
+		if k.set {
+			return fmt.Errorf("%s has no meaning for kind %s, whose command and sign-in are the cloud's", k.key, p.Kind)
+		}
+	}
+	return p.Access().Check()
+}
+
+// checkKeys refuses what a fetch through p could not use, and an id that is not
+// one of the cloud's: it becomes a part of the command.
+func (c *Cluster) checkKeys(p *Provider) error {
+	cl := p.Cloud()
+	switch {
+	case cl == nil && c.Endpoint != "":
+		return fmt.Errorf("endpoint goes with a cloud's provider, such as kind oke; provider %s is of kind %s", p.Name, p.Kind)
+	case cl == nil:
+		return nil
+	case len(c.Host) > 0 || len(c.User) > 0:
+		return fmt.Errorf("host and user have no meaning for provider %s of kind %s, which goes by the cluster's id", p.Name, p.Kind)
+	case c.ID == "":
+		return fmt.Errorf("provider %s of kind %s needs the cluster's id (kcx cloud %s adds clusters with theirs)", p.Name, p.Kind, cl.Name)
+	case c.Endpoint != "" && !slices.Contains(cl.Endpoints, c.Endpoint):
+		return fmt.Errorf("endpoint %q is not one of %s", c.Endpoint, strings.Join(cl.Endpoints, ", "))
+	}
+	if _, ok := cl.Region(c.ID); !ok {
+		return fmt.Errorf("id %q is not a cluster's in %s (%s)", c.ID, cl.Title, cl.IDForm)
 	}
 	return nil
 }
@@ -391,21 +477,31 @@ func (s *Set) Readonly(c *Cluster) bool {
 
 // Vars are the values a template may name.
 type Vars struct {
-	Name, Host, User, Out string
-	Getenv                layout.Getenv
+	Name, ID, Site, Host, User, Out string
+	Getenv                          layout.Getenv
 }
 
 var placeholder = regexp.MustCompile(`\{([a-zA-Z_][a-zA-Z0-9_.]*)\}`)
 
-// Render expands {name}, {host}, {user}, {out} and {env.VAR} in tmpl. An unknown
-// placeholder is an error: a typo must not become part of a command.
+// Render expands {name}, {id}, {site}, {host}, {user}, {out} and {env.VAR} in
+// tmpl. An unknown placeholder is an error: a typo must not become part of a
+// command. So is {id} or {site} for a cluster that has none.
 func Render(tmpl string, v Vars) (string, error) {
-	var bad string
+	var bad, none string
 	out := placeholder.ReplaceAllStringFunc(tmpl, func(m string) string {
 		key := m[1 : len(m)-1]
 		switch {
 		case key == "name":
 			return v.Name
+		case key == "id" || key == "site":
+			s := v.ID
+			if key == "site" {
+				s = v.Site
+			}
+			if s == "" && none == "" {
+				none = key
+			}
+			return s
 		case key == "host":
 			return v.Host
 		case key == "user":
@@ -425,6 +521,9 @@ func Render(tmpl string, v Vars) (string, error) {
 	})
 	if bad != "" {
 		return "", fmt.Errorf("unknown placeholder %s in %q", bad, tmpl)
+	}
+	if none != "" {
+		return "", fmt.Errorf("%q names the cluster's %s, and the profile gives it none", tmpl, none)
 	}
 	return out, nil
 }
@@ -490,7 +589,7 @@ func (e *UnsetError) Error() string {
 // templates win over the provider's; userOverride (-u) wins over both.
 func (s *Set) Resolve(c *Cluster, userOverride string, getenv layout.Getenv) (host, user string, err error) {
 	p := s.ProviderOf(c)
-	v := Vars{Name: c.Name, Getenv: getenv}
+	v := Vars{Name: c.Name, ID: c.ID, Site: c.Site, Getenv: getenv}
 	hostT := c.Host
 	if len(hostT) == 0 {
 		hostT = p.Host
@@ -518,10 +617,14 @@ func (s *Set) Resolve(c *Cluster, userOverride string, getenv layout.Getenv) (ho
 	return host, user, nil
 }
 
-// Command renders the provider's command for a fetch of c into out.
+// Command is the command for a fetch of c into out: the cloud's own, or the
+// provider's, rendered.
 func (s *Set) Command(c *Cluster, host, user, out string, getenv layout.Getenv) ([]string, error) {
 	p := s.ProviderOf(c)
-	v := Vars{Name: c.Name, Host: host, User: user, Out: out, Getenv: getenv}
+	if cl := p.Cloud(); cl != nil {
+		return cl.FetchArgs(p.Access(), c.ID, c.Endpoint, out), nil
+	}
+	v := Vars{Name: c.Name, ID: c.ID, Site: c.Site, Host: host, User: user, Out: out, Getenv: getenv}
 	args := make([]string, 0, len(p.Command))
 	for _, a := range p.Command {
 		r, err := Render(a, v)

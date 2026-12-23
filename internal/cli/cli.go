@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/junior/kcx/v2/internal/cloud"
 	"github.com/junior/kcx/v2/internal/config"
 	"github.com/junior/kcx/v2/internal/kubeconfig"
 	"github.com/junior/kcx/v2/internal/layout"
@@ -73,6 +74,16 @@ type App struct {
 	set    *profile.Set     // loaded on first use
 	// term stands in for the terminal the numbered menu talks on, in tests.
 	term func() (io.ReadWriteCloser, error)
+	// cloudRun stands in for running a cloud's tool, in tests; cloud.Exec when nil.
+	cloudRun cloud.Run
+}
+
+// commandWords are the words kcx takes as a command, so a cluster of that name
+// could not be reached with kcx NAME; kcx cloud gives it another. A test keeps
+// the list in step with run.
+var commandWords = []string{
+	"add", "adopt", "cloud", "completion", "current", "doctor", "env", "fetch", "help", "init", "list", "ls", "mv",
+	"namespace", "ns", "profile", "profiles", "remove", "rename", "rm", "run", "secret", "shell", "temp",
 }
 
 // Main runs kcx with args and returns the exit status.
@@ -191,6 +202,8 @@ func (a *App) run(args []string) error {
 		return a.cmdProfile(args[1:])
 	case "secret":
 		return a.cmdSecret(args[1:])
+	case "cloud":
+		return a.cmdCloud(args[1:])
 	}
 	if strings.HasPrefix(cmd, "-") {
 		return usagef("unknown option %s", cmd)
@@ -261,7 +274,7 @@ func (a *App) cmdComplete(words []string) error {
 		last = words[len(words)-1]
 	}
 	switch last {
-	case "--context", "--server", "--context-name", "--user-name", "-":
+	case "--context", "--server", "--context-name", "--user-name", "--account", "--auth", "--region", "-":
 		return nil
 	case "--engine":
 		if ctxs, err := newEngine().Contexts(); err == nil {
@@ -302,7 +315,7 @@ func (a *App) cmdComplete(words []string) error {
 				}
 			}
 		}
-		for _, w := range []string{"ns", "fetch", "run", "shell", "-r", "profile", "secret", "ls", "env", "init", "completion", "doctor", "add", "rm", "mv", "adopt", "temp", "-c", "--unset", "-", "-h", "-v"} {
+		for _, w := range []string{"ns", "fetch", "run", "shell", "-r", "profile", "cloud", "secret", "ls", "env", "init", "completion", "doctor", "add", "rm", "mv", "adopt", "temp", "-c", "--unset", "-", "-h", "-v"} {
 			fmt.Fprintln(a.stdout, w)
 		}
 	case "run", "shell", "-r":
@@ -371,6 +384,16 @@ func (a *App) cmdComplete(words []string) error {
 		if len(words) == 1 {
 			fmt.Fprintln(a.stdout, "ls")
 			fmt.Fprintln(a.stdout, "check")
+		}
+	case "cloud":
+		if len(words) == 1 {
+			for _, c := range cloud.All {
+				fmt.Fprintln(a.stdout, c.Name)
+			}
+			return nil
+		}
+		for _, w := range []string{"--all", "--account", "--auth", "--region", "--readonly", "--dry-run"} {
+			fmt.Fprintln(a.stdout, w)
 		}
 	case "secret":
 		if len(words) == 1 {

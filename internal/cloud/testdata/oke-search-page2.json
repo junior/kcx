@@ -1,0 +1,21 @@
+{
+  "data": {
+    "items": [
+      {
+        "additional-details": null,
+        "availability-domain": null,
+        "compartment-id": "c",
+        "defined-tags": null,
+        "display-name": "p2",
+        "freeform-tags": null,
+        "identifier": "ocid1.cluster.oc1.us-chicago-1.madeupmadeup2",
+        "identity-context": null,
+        "lifecycle-state": "ACTIVE",
+        "resource-type": "ClustersCluster",
+        "search-context": null,
+        "system-tags": null,
+        "time-created": "2026-12-20T00:00:00+00:00"
+      }
+    ]
+  }
+}

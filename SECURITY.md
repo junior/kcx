@@ -17,6 +17,11 @@ you if you wish.
 - A secret handed to a fetch provider travels through a pipe from the secret
   provider's standard output to the fetch command's standard input: never a
   command-line argument, never an environment variable, never printed.
+- `kcx cloud`, and a fetch from a cloud, run the cloud's own command line with
+  the sign-in it has, and no shell between. kcx reads no cloud credentials and
+  stores none: the profile file it writes holds each cluster's id, name and
+  region, and which account the tool is to use. An id, a region and an account
+  are checked before they become part of a command.
 - The read-only shell (`kcx -r`, and `kcx run` or `kcx shell` on a read-only
   group) reaches the cluster through a local proxy that refuses, before
   anything leaves the machine, every request other than GET, HEAD and OPTIONS,
@@ -33,7 +38,8 @@ you if you wish.
 - kcx add says when an imported kubeconfig reaches its cluster over plain
   http or without TLS verification, or logs in by running a program, and kcx
   doctor notes the same for every file it manages. Names and addresses read
-  from kubeconfig files reach the terminal with control characters escaped.
+  from kubeconfig files, and what a cloud's tool answers, reach the terminal
+  with control characters escaped or left out.
 - Release binaries are built from a signed tag by GitHub Actions, carry GitHub
   artifact attestations and an SBOM, and the macOS binaries are signed and
   notarised when the release has the certificates. From 2.2.0 on a release is

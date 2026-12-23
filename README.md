@@ -6,7 +6,8 @@
 
 One kubeconfig file per cluster, and the tools to use them: a context and
 namespace switcher, cluster profiles that fetch a kubeconfig by short name
-through your platform's own command with a brokered secret, a read-only shell
+through your platform's own command with a brokered secret, a list of your
+cloud account's clusters to pick from (Oracle's OKE so far), a read-only shell
 for AI tools, and temp kind clusters on any Docker engine.
 
 ![Terminal demo](.github/demo.gif)
@@ -73,6 +74,8 @@ kcx fetch NAME... | --all | --group G | --missing
 kcx add | rm | mv | adopt   permanent clusters: import, Trash, rename, adopt
 kcx temp create|ls|rm|prune|add      temp kind clusters
 kcx profile ls|check        the clusters your profiles know
+kcx cloud oci [NAME|ID...]  list the clusters of your Oracle Cloud account (OKE), and add
+                            the ones you mark, or name, to your profiles
 kcx secret status|refresh|forget     talk to a secret provider; never prints a secret
 kcx init | completion zsh|bash       shell integration
 kcx doctor [--fix]          check the layout, the files, the settings and the profiles;
@@ -140,6 +143,59 @@ a name, the temp cluster wizard) is a numbered menu instead: the same rows,
 numbered, and a question read from the terminal, as fzf reads its keys. A
 number picks; Enter steps back, or cancels at the first step; q quits the
 browse; anything else asks again.
+
+### Clusters from a cloud
+
+`kcx cloud oci` asks Oracle Cloud for the clusters (OKE) of your account, in
+every region it uses and every compartment it may see. Mark the ones you want,
+with TAB in fzf or by number in the menu, and kcx adds them to your profiles.
+Or name them, as `kcx cloud oci oke-lab`, by the cluster's name or its id; an id
+works for an account that may not search, too. `--all` takes every cluster kcx
+does not have, `--region us-ashburn-1` looks in one region, `--readonly` adds
+clusters that are read-only by default, and `--dry-run` prints what it would add.
+Without a name, and without a terminal to ask on, kcx prints the list and
+changes nothing.
+
+They go to `cloud.toml` in your profiles directory, the one profile file kcx
+writes:
+
+```toml
+[provider.oci]
+kind = "oke"
+
+[group.oci]
+label    = "Oracle Cloud (OKE)"
+color    = "cyan"
+provider = "oci"
+
+[cluster.oke-lab]
+group = "oci"
+site  = "us-ashburn-1"
+id    = "ocid1.cluster.oc1.iad.aaaaexample"
+```
+
+From there each is a profile cluster like any other: `kcx oke-lab` fetches it
+the first time and switches to it. The file is yours to edit: another name, an
+alias, `readonly = true`. kcx only adds to its end, knows a cluster by its id,
+and takes none out: one the cloud no longer lists is named, and stays until you
+remove it. Where a name is taken, or two clusters share it, kcx adds the region:
+`web-us-ashburn-1`.
+
+The work is done by Oracle's own command line, `oci`, with the sign-in it has;
+kcx reads no cloud credentials and stores none. An API key works as it is, and
+one with a passphrase needs that in `OCI_CLI_PASSPHRASE` or in oci's config
+file. After a browser sign-in (`oci session authenticate`), name its profile:
+`kcx cloud oci --account NAME --auth security_token`. The account and the way to
+sign in, given like this or in `OCI_CLI_PROFILE` and `OCI_CLI_AUTH`, are kept in
+the provider and in the kubeconfig, so that kubectl signs in as the same one.
+
+Such a cluster can be written by hand, too, in any profile file. A provider of
+`kind = "oke"` takes `account` and `auth`; its clusters take an `id`, and an
+`endpoint` when it is not the public one: `private`, `vcn-hostname` or `legacy`.
+
+kcx before 2.3.0 does not know these keys, and a profile file it cannot read
+stops all of them: where machines share their profiles, update kcx on each
+before the first `kcx cloud`.
 
 ### Secret providers
 

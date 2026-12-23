@@ -1,0 +1,3 @@
+Usage: oci iam region-subscription list [OPTIONS]
+
+Error: Missing option(s) --tenancy-id.

@@ -1,0 +1,21 @@
+{
+  "data": {
+    "items": [
+      {
+        "additional-details": {},
+        "availability-domain": null,
+        "compartment-id": "ocid1.compartment.oc1..madeup",
+        "defined-tags": {},
+        "display-name": "oke-demo",
+        "freeform-tags": {},
+        "identifier": "ocid1.cluster.oc1.us-chicago-1.madeupmadeup",
+        "identity-context": {},
+        "lifecycle-state": "ACTIVE",
+        "resource-type": "ClustersCluster",
+        "search-context": null,
+        "system-tags": {},
+        "time-created": "2026-12-20T00:00:00+00:00"
+      }
+    ]
+  }
+}

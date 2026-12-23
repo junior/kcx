@@ -1,0 +1,15 @@
+Warning: To increase security of your API key located at /home/jane/.oci/key.pem, append an extra line with 'OCI_API_KEY' at the end. For more information, refer to https://docs.oracle.com/iaas/Content/API/Concepts/apisigningkey.htm. To suppress the warning, set the env variable SUPPRESS_LABEL_WARNING=True
+ServiceError:
+{
+    "client_version": "Oracle-PythonSDK/2.195.0, Oracle-PythonCLI/3.99.0",
+    "code": "NotAuthenticated",
+    "logging_tips": "Please run the OCI CLI command using --debug flag to find more debug information.",
+    "message": "The required information to complete authentication was not provided or was incorrect.",
+    "opc-request-id": "madeup",
+    "operation_name": "search_resources",
+    "request_endpoint": "POST https://query.us-chicago-1.oci.oraclecloud.com/20180409/resources",
+    "status": 401,
+    "target_service": "resource_search",
+    "timestamp": "2026-12-23T07:41:41.753073+00:00",
+    "troubleshooting_tips": "See [https://docs.oracle.com/iaas/Content/API/References/apierrors.htm] for more information about resolving this error. If you are unable to resolve this issue, run this CLI command with --debug option and contact Oracle support and provide them the full error message."
+}

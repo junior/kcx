@@ -1,0 +1,3 @@
+Usage: oci [OPTIONS] [COMMAND] [ARGS]...
+
+Error: Invalid value for '--auth': 'nosuch' is not one of 'api_key', 'instance_principal', 'security_token', 'instance_obo_user', 'resource_principal', 'oke_workload_identity', 'pkcs11'.

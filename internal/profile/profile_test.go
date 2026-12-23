@@ -150,6 +150,125 @@ func TestResolveAndCommand(t *testing.T) {
 	}
 }
 
+const (
+	ocid     = "ocid1.cluster.oc1.us-chicago-1.aaaamadeup"
+	okeGroup = "[provider.o]\nkind = \"oke\"\n[group.g]\nprovider = \"o\"\n"
+)
+
+// A cluster in a cloud kcx knows is fetched by its id, through the cloud's own
+// tool: the profile holds no command.
+func TestCloudCluster(t *testing.T) {
+	dir := t.TempDir()
+	set, err := Load([]string{writeProfile(t, dir, "acme.toml", acme), writeProfile(t, dir, "cloud.toml", okeGroup+`
+[provider.work]
+kind    = "oke"
+account = "work"
+auth    = "security_token"
+timeout = "30s"
+[cluster.api]
+group = "g"
+site  = "Chicago, somewhere"
+id    = "`+ocid+`"
+[cluster.inner]
+group    = "g"
+provider = "work"
+id       = "ocid1.cluster.oc1.iad.bbbbmadeup"
+endpoint = "private"
+`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"api":   "oci ce cluster create-kubeconfig --cluster-id " + ocid + " --region us-chicago-1 --file /tmp/out --token-version 2.0.0 --kube-endpoint PUBLIC_ENDPOINT --with-auth-context --max-retries 3",
+		"inner": "oci ce cluster create-kubeconfig --cluster-id ocid1.cluster.oc1.iad.bbbbmadeup --region us-ashburn-1 --file /tmp/out --token-version 2.0.0 --kube-endpoint PRIVATE_ENDPOINT --with-auth-context --auth security_token --profile work --max-retries 3",
+	} {
+		c, _ := set.Lookup(name)
+		host, user, err := set.Resolve(c, "", func(string) string { return "" })
+		if err != nil || host != "" || user != "" {
+			t.Errorf("%s: %q, %q, %v", name, host, user, err)
+		}
+		args, err := set.Command(c, host, user, "/tmp/out", nil)
+		if got := strings.Join(args, " "); err != nil || got != want {
+			t.Errorf("%s: %v\n%s\nwant\n%s", name, err, got, want)
+		}
+	}
+	prod1, _ := set.Lookup("prod1")
+	api, _ := set.Lookup("api")
+	if set.ProviderOf(prod1).Cloud() != nil || set.ProviderOf(api).Cloud() == nil {
+		t.Error("only the oke provider is a cloud's")
+	}
+}
+
+// A command of the profile's own may name the cluster's id and its site; one
+// that has none stops the fetch instead of leaving a hole in the command.
+func TestIDAndSiteInACommand(t *testing.T) {
+	set, err := Load([]string{writeProfile(t, t.TempDir(), "x.toml", `
+[provider.x]
+command = ["x", "--id", "{id}", "--region={site}", "{host}"]
+host    = "{name}.{site}.example"
+[group.g]
+provider = "x"
+[cluster.a]
+group = "g"
+id    = "any form: 42"
+site  = "north-1"
+[cluster.b]
+group = "g"
+site  = "north-1"
+[cluster.c]
+group = "g"
+id    = "43"
+`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := func(name string) (string, error) {
+		c, _ := set.Lookup(name)
+		host, user, err := set.Resolve(c, "", nil)
+		if err != nil {
+			return "", err
+		}
+		args, err := set.Command(c, host, user, "/tmp/out", nil)
+		return strings.Join(args, "|"), err
+	}
+	if got, err := command("a"); err != nil || got != "x|--id|any form: 42|--region=north-1|a.north-1.example" {
+		t.Errorf("%q, %v", got, err)
+	}
+	if _, err := command("b"); err == nil || err.Error() != "provider x: \"{id}\" names the cluster's id, and the profile gives it none" {
+		t.Errorf("no id: %v", err)
+	}
+	if _, err := command("c"); err == nil || !strings.Contains(err.Error(), "names the cluster's site, and the profile gives it none") {
+		t.Errorf("no site: %v", err)
+	}
+}
+
+// LoadWith reads one file's content from memory, there yet or not, and refuses
+// what Load would refuse once it was written.
+func TestLoadWith(t *testing.T) {
+	dir := t.TempDir()
+	good := writeProfile(t, dir, "acme.toml", acme)
+	path := filepath.Join(dir, "cloud.toml")
+	content := okeGroup + "[cluster.q]\ngroup = \"g\"\nid = \"" + ocid + "\"\n"
+	files := []string{good}
+	set, err := LoadWith(files, path, []byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := set.Lookup("q"); !ok || c.Source != path || c.ID != ocid || len(set.Names()) != 4 || len(files) != 1 {
+		t.Errorf("%v, %v, %v", c, set.Names(), files)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("nothing is written")
+	}
+	writeProfile(t, dir, "cloud.toml", "broken [")
+	if set, err = LoadWith([]string{good, path}, path, []byte(content)); err != nil || len(set.Names()) != 4 || len(set.Files) != 2 {
+		t.Errorf("the content given stands for the file's: %v", err)
+	}
+	if _, err := LoadWith([]string{good}, path, []byte(content+"[cluster.prod1]\ngroup = \"lab\"\n")); err == nil || !strings.Contains(err.Error(), "cluster prod1 is defined in "+good+" and in "+path) {
+		t.Errorf("a name another file has: %v", err)
+	}
+}
+
 func TestLoadRefusesMistakes(t *testing.T) {
 	dir := t.TempDir()
 	good := writeProfile(t, dir, "good.toml", acme)
@@ -162,7 +281,7 @@ func TestLoadRefusesMistakes(t *testing.T) {
 		"missing-group":    {"[cluster.q]\ngroup = \"nope\"\n", "names group nope, which no profile defines"},
 		"no-provider":      {"[group.bare]\n[cluster.q]\ngroup = \"bare\"\n", "has no provider"},
 		"bad-provider":     {"[group.g2]\nprovider = \"ghost\"\n", "names provider ghost, which no profile defines"},
-		"bad-kind":         {"[provider.k]\nkind = \"magic\"\ncommand = [\"t\"]\n", "kind must be command or oidc"},
+		"bad-kind":         {"[provider.k]\nkind = \"magic\"\ncommand = [\"t\"]\n", "kind must be command, oidc or oke, not \"magic\""},
 		"no-command":       {"[provider.k]\n", "needs a command"},
 		"bad-regexp":       {"[provider.k]\ncommand = [\"t\"]\nrejected = \"(\"\n", "rejected:"},
 		"bad-timeout":      {"[provider.k]\ncommand = [\"t\"]\ntimeout = \"soon\"\n", "is not a duration"},
@@ -171,6 +290,17 @@ func TestLoadRefusesMistakes(t *testing.T) {
 		"alias-dup":        {"[provider.x]\ncommand = [\"t\"]\n[group.g]\nprovider = \"x\"\n[cluster.q]\ngroup = \"g\"\naliases = [\"main\"]\n", "alias main points at both"},
 		"template-type":    {"[provider.k]\ncommand = [\"t\"]\nhost = 3\n", "a template is a string or a list of strings"},
 		"syntax":           {"[provider.k\n", "zz-syntax.toml"},
+		"cloud-command":    {"[provider.o]\nkind = \"oke\"\ncommand = [\"t\"]\n", "command has no meaning for kind oke"},
+		"cloud-secret":     {"[provider.o]\nkind = \"oke\"\nsecret = \"prompt\"\n", "secret has no meaning for kind oke"},
+		"cloud-user":       {"[provider.o]\nkind = \"oke\"\nuser = \"jane\"\n", "user has no meaning for kind oke"},
+		"cloud-account":    {"[provider.o]\nkind = \"oke\"\naccount = \"--config-file=x\"\n", "is not an account's name"},
+		"cloud-auth":       {"[provider.o]\nkind = \"oke\"\nauth = \"--debug\"\n", "is not a word such as security_token"},
+		"command-account":  {"[provider.k]\ncommand = [\"t\"]\naccount = \"work\"\n", "account and auth go with a cloud's kind"},
+		"cloud-no-id":      {okeGroup + "[cluster.q]\ngroup = \"g\"\n", "needs the cluster's id (kcx cloud oci adds clusters with theirs)"},
+		"cloud-bad-id":     {okeGroup + "[cluster.q]\ngroup = \"g\"\nid = \"--file=/etc/x\"\n", "is not a cluster's in Oracle Cloud (ocid1.cluster.REALM.REGION.UNIQUE)"},
+		"cloud-host":       {okeGroup + "[cluster.q]\ngroup = \"g\"\nid = \"" + ocid + "\"\nhost = \"x\"\n", "host and user have no meaning for provider o of kind oke"},
+		"cloud-endpoint":   {okeGroup + "[cluster.q]\ngroup = \"g\"\nid = \"" + ocid + "\"\nendpoint = \"--debug\"\n", "endpoint \"--debug\" is not one of public, private, vcn-hostname, legacy"},
+		"command-endpoint": {"[cluster.q]\ngroup = \"lab\"\nendpoint = \"private\"\n", "endpoint goes with a cloud's provider"},
 	}
 	for name, tc := range cases {
 		bad := writeProfile(t, filepath.Join(dir, name), "zz-"+name+".toml", tc.content)

@@ -1,0 +1,1 @@
+ERROR: Profile 'nosuch' not found in config file /home/jane/.oci/config For more info about config file and how to get required information, see https://docs.oracle.com/en-us/iaas/Content/API/Concepts/sdkconfig.htm

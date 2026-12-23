@@ -1,0 +1,36 @@
+{
+  "data": {
+    "available-kubernetes-upgrades": null,
+    "cluster-pod-network-options": null,
+    "compartment-id": "ocid1.compartment.oc1..madeup",
+    "defined-tags": null,
+    "endpoint-config": {
+      "is-public-ip-enabled": true,
+      "nsg-ids": [],
+      "security-attributes": null,
+      "subnet-id": "ocid1.subnet.oc1..madeup"
+    },
+    "endpoints": {
+      "ipv6-endpoint": null,
+      "kubernetes": null,
+      "private-endpoint": "10.0.0.5:6443",
+      "public-endpoint": "203.0.113.10:6443",
+      "vcn-hostname-endpoint": null
+    },
+    "freeform-tags": null,
+    "id": "ocid1.cluster.oc1.us-chicago-1.madeupmadeup",
+    "image-policy-config": null,
+    "kms-key-id": null,
+    "kubernetes-version": "v1.37.1",
+    "lifecycle-details": null,
+    "lifecycle-state": "ACTIVE",
+    "metadata": null,
+    "name": "oke-demo",
+    "open-id-connect-discovery-endpoint": null,
+    "open-id-connect-discovery-key": null,
+    "options": null,
+    "system-tags": null,
+    "type": "ENHANCED_CLUSTER",
+    "vcn-id": null
+  }
+}

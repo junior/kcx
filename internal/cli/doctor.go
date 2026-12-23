@@ -164,11 +164,17 @@ func (a *App) cmdDoctor(args []string) error {
 		ok("profiles: %d cluster(s), %d group(s), %d provider(s) in %s", len(set.Clusters), len(set.Groups), len(set.Providers), strings.Join(files, " "))
 		for _, name := range sortedKeys(set.Providers) {
 			p := set.Providers[name]
-			if p.Kind == "command" && len(p.Command) > 0 {
-				if _, err := exec.LookPath(p.Command[0]); err != nil {
-					problem("provider %s: %s is not on PATH", name, p.Command[0])
+			tool := ""
+			if cl := p.Cloud(); cl != nil {
+				tool = cl.Tool
+			} else if p.Kind == "command" && len(p.Command) > 0 {
+				tool = p.Command[0]
+			}
+			if tool != "" {
+				if _, err := exec.LookPath(tool); err != nil {
+					problem("provider %s: %s is not on PATH", name, tool)
 				} else {
-					ok("provider %s: %s found", name, p.Command[0])
+					ok("provider %s: %s found", name, tool)
 				}
 			}
 			if p.Secret != "" {

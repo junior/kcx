@@ -1,0 +1,11 @@
+Warning: To increase security of your API key located at /home/jane/.oci/key.pem, append an extra line with 'OCI_API_KEY' at the end. For more information, refer to https://docs.oracle.com/iaas/Content/API/Concepts/apisigningkey.htm. To suppress the warning, set the env variable SUPPRESS_LABEL_WARNING=True
+RequestException:
+{
+    "client_version": "Oracle-PythonCLI/3.99.0",
+    "logging_tips": "Please run the OCI CLI command using --debug flag to find more debug information.",
+    "message": "The request timed out. The request may have reached the service and the operation may have completed. Verify the resource state before retrying.",
+    "request_endpoint": null,
+    "target_service": "CLI",
+    "timestamp": "2026-12-23T07:47:03.853222",
+    "troubleshooting_tips": "Verify the resource state before retrying. See [https://docs.oracle.com/iaas/Content/API/SDKDocs/clitroubleshooting.htm] for more information about resolving this error. If you are unable to resolve this issue, run this CLI command with --debug option and contact Oracle support and provide them the full error message."
+}

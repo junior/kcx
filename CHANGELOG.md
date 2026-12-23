@@ -6,8 +6,17 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 
 ## Unreleased
 
+### Added
+
+- In a profile, a provider of `kind = "oke"` needs no command: its clusters name
+  an `id`, and an `endpoint` when it is not the public one, and the provider an
+  `account` and an `auth` when `oci` is not to use its own defaults.
+- `{id}` and `{site}` in a provider's templates, from the cluster's own keys.
+
 ### Fixed
 
+- The line that says what is fetched leaves out a host or a user that the
+  provider does not name, where it read `fetching eks-lab (, user )`.
 - A cluster's alias uses the file the cluster already has. kcx looked for a
   file or a context with the alias's own name, found none, and fetched the
   cluster again on every `kcx ALIAS`, `kcx run`, `kcx -r` and `kcx shell`,

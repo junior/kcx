@@ -78,7 +78,7 @@ var ErrRejected = errors.New("the secret was refused")
 func (r *Runner) Fetch(ctx context.Context, req Request) error {
 	set, c := req.Set, req.Cluster
 	p := set.ProviderOf(c)
-	if p.Kind != "command" {
+	if p.Kind != "command" && p.Cloud() == nil {
 		return fmt.Errorf("cluster %s: provider %s is of kind %s, which this build cannot fetch yet", c.Name, p.Name, p.Kind)
 	}
 	host, user, err := set.Resolve(c, req.User, r.Getenv)
@@ -103,7 +103,7 @@ func (r *Runner) Fetch(ctx context.Context, req Request) error {
 			pr.Stderr = r.Stderr
 		}
 	}
-	r.sayf("fetching %s (%s, user %s)", c.Name, host, user)
+	r.sayf("fetching %s%s", c.Name, origin(p, c, host, user))
 	retried := false
 	for {
 		outcome, asked, err := r.runOnce(ctx, p, args, prov, req.Out)
@@ -141,6 +141,27 @@ func (r *Runner) Fetch(ctx context.Context, req Request) error {
 			retried = true
 		}
 	}
+}
+
+// origin says, in brackets, where a fetch goes: the cloud and the region, or
+// the host and the user, those of them that the profile names.
+func origin(p *profile.Provider, c *profile.Cluster, host, user string) string {
+	var parts []string
+	if cl := p.Cloud(); cl != nil {
+		region, _ := cl.Region(c.ID)
+		parts = []string{cl.Title, region}
+	} else {
+		if host != "" {
+			parts = append(parts, host)
+		}
+		if user != "" {
+			parts = append(parts, "user "+user)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
 }
 
 // runOnce runs the provider command once, with the secret on standard input
@@ -197,6 +218,12 @@ func (r *Runner) runOnce(ctx context.Context, p *profile.Provider, args []string
 	var captured limitedBuffer
 	cmd.Stdout = io.MultiWriter(r.Stdout, &captured)
 	cmd.Stderr = io.MultiWriter(r.Stderr, &captured)
+	cl := p.Cloud()
+	if cl != nil {
+		// A cloud's tool talks about kcx's temporary file, and warns about its own
+		// setup at every call: shown when it fails, as the message of the error.
+		cmd.Stdout, cmd.Stderr = &captured, &captured
+	}
 	cmd.Env = withEnv(r.environ(), map[string]string{"KUBECONFIG": out, "KCX_OUT": out})
 	if err := cmd.Run(); err != nil {
 		if cctx.Err() == context.DeadlineExceeded {
@@ -207,11 +234,17 @@ func (r *Runner) runOnce(ctx context.Context, p *profile.Provider, args []string
 		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
+			if cl != nil {
+				return Failed, asked, fmt.Errorf("%w; nothing was imported", cl.Failed(captured.Bytes(), err))
+			}
 			return Failed, asked, fmt.Errorf("%s failed (exit %d); nothing was imported", args[0], ee.ExitCode())
 		}
 		return Failed, asked, fmt.Errorf("cannot run %s: %w", args[0], err)
 	}
 	if info, err := os.Stat(out); err != nil || info.Size() == 0 {
+		if cl != nil {
+			return Failed, asked, fmt.Errorf("no kubeconfig came: %w", cl.Failed(captured.Bytes(), errors.New("it wrote none")))
+		}
 		return Failed, asked, fmt.Errorf("%s wrote no kubeconfig: a tool that ignores KUBECONFIG needs {out} where its file option goes", args[0])
 	}
 	_ = os.Chmod(out, 0o600)

@@ -13,6 +13,14 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
   cluster again on every `kcx ALIAS`, `kcx run`, `kcx -r` and `kcx shell`,
   with a login each time where the provider has a secret.
 
+### Security
+
+- Go 1.27.5 and golang.org/x/net 0.64.0, for GO-2026-7037, GO-2026-7038,
+  GO-2026-7051 and GO-2026-7052, where crafted HTTP or JSON input takes too
+  much CPU or memory, and GO-2026-7049, where the HTTP/2 connection to an HTTPS
+  proxy is pooled under the target's name. govulncheck traces paths from kcx
+  into the affected code.
+
 ## 2.2.5 (2026-11-11)
 
 ### Changed

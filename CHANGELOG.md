@@ -21,8 +21,12 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
   (`kcx mv cloud NEW`).
 - `kcx cloud aws` does the same for Amazon's EKS, through `aws`, in every region
   the account uses. A cluster's id is its ARN, and kcx refuses a kubeconfig that
-  `aws` wrote for a cluster of the same name in another account. Tested against a
-  stand-in for Amazon's API, and not yet against real clusters.
+  `aws` wrote for a cluster of the same name in another account.
+- `kcx cloud azure` does the same for Azure's AKS, through `az`, in every
+  subscription it is signed in to; `--subscription` names one. Where a cluster
+  takes sign-ins of Entra ID and Azure's `kubelogin` is missing, the fetch says so.
+- The parts for Amazon and Azure are tested with the real `aws` and `az` against
+  stand-ins for the clouds' own APIs, and not yet with real clusters.
 - In a profile, a provider of `kind = "oke"` needs no command: its clusters name
   an `id`, and an `endpoint` when it is not the public one, and the provider an
   `account` and an `auth` when `oci` is not to use its own defaults.

@@ -1,0 +1,62 @@
+[
+  {
+    "cloudName": "Stub",
+    "homeTenantId": "99999999-0000-0000-0000-000000000009",
+    "id": "11111111-0000-0000-0000-000000000001",
+    "isDefault": true,
+    "managedByTenants": [],
+    "name": "Pay as you go",
+    "state": "Enabled",
+    "tenantId": "99999999-0000-0000-0000-000000000009",
+    "user": {
+      "assignedIdentityInfo": "MSI",
+      "name": "systemAssignedIdentity",
+      "type": "servicePrincipal"
+    }
+  },
+  {
+    "cloudName": "Stub",
+    "homeTenantId": "99999999-0000-0000-0000-000000000009",
+    "id": "22222222-0000-0000-0000-000000000002",
+    "isDefault": false,
+    "managedByTenants": [],
+    "name": "Lab (2)",
+    "state": "Enabled",
+    "tenantId": "99999999-0000-0000-0000-000000000009",
+    "user": {
+      "assignedIdentityInfo": "MSI",
+      "name": "systemAssignedIdentity",
+      "type": "servicePrincipal"
+    }
+  },
+  {
+    "cloudName": "Stub",
+    "homeTenantId": "99999999-0000-0000-0000-000000000009",
+    "id": "44444444-0000-0000-0000-000000000004",
+    "isDefault": false,
+    "managedByTenants": [],
+    "name": "No rights",
+    "state": "Enabled",
+    "tenantId": "99999999-0000-0000-0000-000000000009",
+    "user": {
+      "assignedIdentityInfo": "MSI",
+      "name": "systemAssignedIdentity",
+      "type": "servicePrincipal"
+    }
+  },
+  {
+    "cloudName": "Stub",
+    "homeTenantId": "99999999-0000-0000-0000-000000000009",
+    "id": "55555555-0000-0000-0000-000000000005",
+    "isDefault": false,
+    "managedByTenants": [],
+    "name": "Fresh",
+    "state": "Enabled",
+    "tenantId": "99999999-0000-0000-0000-000000000009",
+    "user": {
+      "assignedIdentityInfo": "MSI",
+      "name": "systemAssignedIdentity",
+      "type": "servicePrincipal"
+    }
+  }
+]

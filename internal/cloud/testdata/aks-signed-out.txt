@@ -1,0 +1,4 @@
+ERROR: AADSTS700082: The refresh token has expired due to inactivity. The token was issued on 2026-09-01T10:00:00.0000000Z and was inactive for 90.00:00:00. Trace ID: 00000000-0000-0000-0000-000000000000 Correlation ID: 00000000-0000-0000-0000-000000000000 Timestamp: 2026-12-23 18:00:00Z
+Run the command below to authenticate interactively; additional arguments may be added as needed:
+az logout
+az login

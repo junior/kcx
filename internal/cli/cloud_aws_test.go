@@ -97,7 +97,7 @@ func TestCloudAWS(t *testing.T) {
 		t.Errorf("the menu shows\n%s\nwant\n%s", r.shown, want)
 	}
 	want = "kcx: added web-us-east-1, inner to " + path + "\nkcx: web-us-east-1 is web in AWS\nkcx: inner has no public endpoint: it answers only from inside its network\n" +
-		"kcx: inner may not be ready to fetch: AWS calls it creating\nkcx: kcx NAME switches to one of them, and fetches it the first time\n"
+		"kcx: inner may not be ready: AWS calls it creating\nkcx: kcx NAME switches to one of them, and fetches it the first time\n"
 	if r.err != "" || r.out != want {
 		t.Errorf("%+v\nwant\n%s", r, want)
 	}

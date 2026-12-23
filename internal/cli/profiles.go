@@ -144,6 +144,11 @@ func (a *App) importFetched(set *profile.Set, c *profile.Cluster, out string) (s
 		return "", err
 	}
 	a.say("fetched %s (%s)", c.Name, dest)
+	if cl := p.Cloud(); cl != nil {
+		if w := cl.Warning(dest, lookPath); w != "" {
+			a.warn("%s: %s; then kcx fetch %s", c.Name, w, c.Name)
+		}
+	}
 	return ctx, nil
 }
 

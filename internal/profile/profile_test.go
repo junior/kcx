@@ -181,12 +181,19 @@ account = "work"
 group    = "g"
 provider = "aws"
 id       = "arn:aws:eks:us-west-2:111122223333:cluster/web"
+[provider.azure]
+kind = "aks"
+[cluster.dev]
+group    = "g"
+provider = "azure"
+id       = "/subscriptions/11111111-0000-0000-0000-000000000001/resourcegroups/Web-RG/providers/Microsoft.ContainerService/managedClusters/Dev"
 `)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{
 		"shop":  "aws eks update-kubeconfig --name=web --region=us-west-2 --kubeconfig=/tmp/out --profile=work",
+		"dev":   "az aks get-credentials --name=dev --resource-group=web-rg --subscription=11111111-0000-0000-0000-000000000001 --file=/tmp/out --only-show-errors",
 		"api":   "oci ce cluster create-kubeconfig --cluster-id " + ocid + " --region us-chicago-1 --file /tmp/out --token-version 2.0.0 --kube-endpoint PUBLIC_ENDPOINT --with-auth-context --max-retries 3",
 		"inner": "oci ce cluster create-kubeconfig --cluster-id ocid1.cluster.oc1.iad.bbbbmadeup --region us-ashburn-1 --file /tmp/out --token-version 2.0.0 --kube-endpoint PRIVATE_ENDPOINT --with-auth-context --auth security_token --profile work --max-retries 3",
 	} {
@@ -289,7 +296,7 @@ func TestLoadRefusesMistakes(t *testing.T) {
 		"missing-group":    {"[cluster.q]\ngroup = \"nope\"\n", "names group nope, which no profile defines"},
 		"no-provider":      {"[group.bare]\n[cluster.q]\ngroup = \"bare\"\n", "has no provider"},
 		"bad-provider":     {"[group.g2]\nprovider = \"ghost\"\n", "names provider ghost, which no profile defines"},
-		"bad-kind":         {"[provider.k]\nkind = \"magic\"\ncommand = [\"t\"]\n", "kind must be command, oidc or a cloud's (eks, oke), not \"magic\""},
+		"bad-kind":         {"[provider.k]\nkind = \"magic\"\ncommand = [\"t\"]\n", "kind must be command, oidc or a cloud's (eks, aks, oke), not \"magic\""},
 		"no-command":       {"[provider.k]\n", "needs a command"},
 		"bad-regexp":       {"[provider.k]\ncommand = [\"t\"]\nrejected = \"(\"\n", "rejected:"},
 		"bad-timeout":      {"[provider.k]\ncommand = [\"t\"]\ntimeout = \"soon\"\n", "is not a duration"},
@@ -307,6 +314,7 @@ func TestLoadRefusesMistakes(t *testing.T) {
 		"eks-auth":         {"[provider.e]\nkind = \"eks\"\nauth = \"sso\"\n", "auth has no meaning for kind eks: aws signs in as it is set up"},
 		"eks-endpoint":     {strings.ReplaceAll(okeGroup, "oke", "eks") + "[cluster.q]\ngroup = \"g\"\nid = \"arn:aws:eks:us-west-2:111122223333:cluster/web\"\nendpoint = \"public\"\n", "endpoint has no meaning for kind eks"},
 		"eks-other-id":     {strings.ReplaceAll(okeGroup, "oke", "eks") + "[cluster.q]\ngroup = \"g\"\nid = \"" + ocid + "\"\n", "is not a cluster's in AWS (arn:aws:eks:REGION:ACCOUNT:cluster/NAME)"},
+		"aks-account":      {"[provider.a]\nkind = \"aks\"\naccount = \"work\"\n", "account has no meaning for kind aks, whose clusters' ids name it"},
 		"cloud-no-id":      {okeGroup + "[cluster.q]\ngroup = \"g\"\n", "needs the cluster's id (kcx cloud oci adds clusters with theirs)"},
 		"cloud-bad-id":     {okeGroup + "[cluster.q]\ngroup = \"g\"\nid = \"--file=/etc/x\"\n", "is not a cluster's in Oracle Cloud (ocid1.cluster.REALM.REGION.UNIQUE)"},
 		"cloud-host":       {okeGroup + "[cluster.q]\ngroup = \"g\"\nid = \"" + ocid + "\"\nhost = \"x\"\n", "host and user have no meaning for provider o of kind oke"},

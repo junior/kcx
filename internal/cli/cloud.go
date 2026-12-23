@@ -27,7 +27,7 @@ const cloudHead = `# The clusters kcx cloud added, each by its id in its cloud. 
 # no profile at all.
 `
 
-const cloudUsage = "kcx cloud [CLOUD [NAME|ID...] [--all] [--account A] [--auth TYPE] [--region R]... [--readonly] [--dry-run]]"
+const cloudUsage = "kcx cloud [CLOUD [NAME|ID...] [--all] [--account A] [--auth TYPE] [--region R|--subscription S]... [--readonly] [--dry-run]]"
 
 // cloudArgs is what kcx cloud accepts, with a cloud's name first.
 type cloudArgs struct {
@@ -35,7 +35,7 @@ type cloudArgs struct {
 	names, ids    []string // the clusters to add, by what they are called and by id
 	all           bool
 	access        cloud.Access
-	places        []string // the regions, say, to look in: every one when empty
+	places        []string // the regions or subscriptions to look in: every one when empty
 	readonly, dry bool
 }
 
@@ -436,30 +436,35 @@ func kubeID(cl *cloud.Cloud, file string) string {
 }
 
 // fitName makes a name kcx takes out of a cloud's, with a suffix when there is
-// one: what ValidName refuses becomes a -, and a long name is cut.
+// one: what ValidName refuses becomes a -, and a long name is cut. So is a long
+// suffix, such as the name of a resource group, whose end tells more.
 func fitName(s, suffix string) string {
-	if !layout.ValidName(s) {
-		var b strings.Builder
-		for _, r := range s {
-			switch {
-			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_':
-				b.WriteRune(r)
-			case !strings.HasSuffix(b.String(), "-"):
-				b.WriteByte('-')
-			}
-		}
-		s = strings.Trim(b.String(), "-._")
-		if s == "" {
-			s = "cluster"
-		}
+	if s = plainName(s); s == "" {
+		s = "cluster"
 	}
-	if suffix != "" {
-		suffix = "-" + suffix
+	if suffix = plainName(suffix); suffix != "" {
+		suffix = "-" + strings.TrimLeft(suffix[max(0, len(suffix)-40):], "-._")
 	}
 	if room := 63 - len(suffix); len(s) > room {
 		s = strings.TrimRight(s[:room], "-._")
 	}
 	return s + suffix
+}
+
+func plainName(s string) string {
+	if layout.ValidName(s) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_':
+			b.WriteRune(r)
+		case !strings.HasSuffix(b.String(), "-"):
+			b.WriteByte('-')
+		}
+	}
+	return strings.Trim(b.String(), "-._")
 }
 
 // cloudRows are the picker's rows, a cluster each: its name in kcx, its region
@@ -685,7 +690,7 @@ func (a *App) writeClusters(o cloudArgs, set *profile.Set, clusters, list []clou
 			a.say("%s has no public endpoint: it answers only from inside its network", added[i])
 		}
 		if !c.Ready {
-			a.say("%s may not be ready to fetch: %s calls it %s", added[i], cl.Title, printable(c.State))
+			a.say("%s may not be ready: %s calls it %s", added[i], cl.Title, printable(c.State))
 		}
 	}
 	if len(added) == 1 {

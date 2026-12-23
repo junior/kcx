@@ -1,0 +1,3 @@
+ERROR: (AuthorizationFailed) The client 'x' with object id 'y' does not have authorization to perform action 'Microsoft.ContainerService/managedClusters/read' over scope '/subscriptions/44444444-0000-0000-0000-000000000004' or the scope is invalid. If access was recently granted, please refresh your credentials.
+Code: AuthorizationFailed
+Message: The client 'x' with object id 'y' does not have authorization to perform action 'Microsoft.ContainerService/managedClusters/read' over scope '/subscriptions/44444444-0000-0000-0000-000000000004' or the scope is invalid. If access was recently granted, please refresh your credentials.

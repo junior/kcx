@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/junior/kcx/v2/internal/kubeconfig"
 )
 
 const (
@@ -64,6 +66,10 @@ type Cloud struct {
 	message   func(output []byte) (text, advice string)
 	// fetched, where a cloud needs it, looks at the kubeconfig a fetch wrote.
 	fetched func(r Ref, file string) error
+	// warning, where kubectl signs in with a program that does not come with the
+	// tool, says what is wrong with the command for that: its arguments, and
+	// whether the program was found.
+	warning func(args []string, found bool) string
 	// silent says that the tool prints nothing at all for an empty list.
 	silent bool
 }
@@ -75,13 +81,15 @@ type Ref struct {
 	// Tags tell the cluster from others of its name, the shortest first.
 	Tags []string
 
-	name, region string // what a command takes beside the id, or in its place
-	scope        string // the account that has the cluster, where the id says it
-	home         string // the part of the cloud whose full list has the cluster
+	// What a command takes beside the id, or in its place, where the id says it;
+	// scope is the account.
+	name, region, group, scope string
+
+	home string // the part of the cloud whose full list has the cluster
 }
 
 // All are the clouds kcx knows.
-var All = []*Cloud{eks, oke}
+var All = []*Cloud{eks, aks, oke}
 
 // ByName finds a cloud by the word a person types: its name, or its kind.
 func ByName(word string) *Cloud {
@@ -185,7 +193,15 @@ func (c *Cloud) Exec(ctx context.Context, args []string) (stdout, stderr []byte,
 // account uses. A place that does not answer is reported in Missed and hides
 // none of the others; an error means nothing could be asked.
 func (c *Cloud) List(ctx context.Context, run Run, a Access, places []string) (Listing, error) {
-	return c.list(c.asker(ctx, run), a, places)
+	l, err := c.list(c.asker(ctx, run), a, places)
+	worked := len(l.Missed) < len(l.Places) || slices.ContainsFunc(l.Missed, func(m Missed) bool {
+		f := (*Failure)(nil)
+		return !errors.As(m.Err, &f) || !f.unsigned
+	})
+	if err == nil && len(l.Missed) > 0 && !worked {
+		return Listing{}, l.Missed[0].Err // a sign-in that works nowhere is one error
+	}
+	return l, err
 }
 
 // Get describes the clusters with these ids, side by side: for each id a
@@ -218,6 +234,25 @@ func (c *Cloud) Fetched(id, file string) error {
 	}
 	r, _ := c.Parse(id)
 	return c.fetched(r, file)
+}
+
+// Warning says what keeps kubectl from signing in with the kubeconfig in file, or
+// "": the tool says that on the output that a fetch does not show.
+func (c *Cloud) Warning(file string, lookPath func(string) (string, error)) string {
+	if c.warning == nil {
+		return ""
+	}
+	cfg, err := kubeconfig.LoadFile(file)
+	if err != nil {
+		return ""
+	}
+	for _, u := range cfg.AuthInfos {
+		if u.Exec != nil {
+			_, err := lookPath(u.Exec.Command)
+			return c.warning(u.Exec.Args, err == nil)
+		}
+	}
+	return ""
 }
 
 // place is one of the parts of a cloud that a listing goes through.
@@ -289,8 +324,10 @@ func (c *Cloud) asker(ctx context.Context, run Run) ask {
 type Failure struct {
 	Tool string
 	Text string
-	// Advice is what to do about it, set when the tool could not sign in.
-	Advice string
+	// Advice is what to do about it, set when the tool could not sign in, or
+	// signed in as someone else.
+	Advice   string
+	unsigned bool // it could not sign in
 }
 
 func (f *Failure) Error() string {
@@ -303,7 +340,7 @@ func (f *Failure) Error() string {
 // Failed is the Failure of a run that wrote output and ended with err.
 func (c *Cloud) Failed(output []byte, err error) *Failure {
 	text, advice := c.message(output)
-	f := &Failure{Tool: c.Tool, Text: oneLine(text), Advice: advice}
+	f := &Failure{Tool: c.Tool, Text: oneLine(text), Advice: advice, unsigned: advice != ""}
 	if f.Text == "" {
 		f.Text = fmt.Sprintf("failed (%v)", err)
 	}

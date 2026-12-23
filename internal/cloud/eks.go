@@ -76,6 +76,10 @@ func eksFetchArgs(a Access, r Ref, _, out string) []string {
 // awsRegions are regions that every account of a partition has.
 var awsRegions = map[string]string{"aws": "us-east-1", "aws-cn": "cn-north-1", "aws-us-gov": "us-gov-west-1", "aws-eusc": "eusc-de-east-1"}
 
+// awsApart are the regions of a partition with sign-ins of its own, which are
+// known nowhere else: China's, the US government's, Europe's sovereign cloud.
+var awsApart = regexp.MustCompile(`^(cn|us-gov|eusc|us-iso[a-z]*|eu-iso[a-z]*)-`)
+
 var awsAccount = regexp.MustCompile(`^arn:(aws[a-z-]*):[a-z]+::([0-9]{12}):`)
 
 // eksList asks whose sign-in this is, alone, so that one that does not work is
@@ -87,8 +91,10 @@ func eksList(ask ask, a Access, regions []string) (Listing, error) {
 		ARN string `json:"Arn"`
 	}
 	args := awsJSON(a, "sts", "get-caller-identity")
-	if len(regions) > 0 {
-		args = append(args, "--region="+regions[0]) // else the user's own, or the one for all
+	// The user's own region answers that, or the one for all: a region named here
+	// may be one the account has not enabled, which knows no sign-in of its.
+	if len(regions) > 0 && awsApart.MatchString(regions[0]) {
+		args = append(args, "--region="+regions[0])
 	}
 	if err := ask(&who, args); err != nil {
 		return Listing{}, err
@@ -131,6 +137,9 @@ func eksList(ask ask, a Access, regions []string) (Listing, error) {
 			Clusters []string `json:"clusters"`
 		}
 		if err := ask(&ans, awsJSON(a, "eks", "list-clusters", "--region="+p.id)); err != nil {
+			if f := (*Failure)(nil); errors.As(err, &f) && f.unsigned {
+				f.Advice, f.unsigned = "the sign-in works, so this may be a region the account has not enabled", false
+			}
 			return nil, err
 		}
 		if ans.Clusters == nil {

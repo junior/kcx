@@ -95,9 +95,9 @@ func TestEKSList(t *testing.T) {
 	}
 }
 
-// Named regions are all that is asked, with the profile named; the first of them
-// also says where to ask for the account, since that of China, say, is known
-// nowhere else.
+// Named regions are all that is asked, with the profile named. In a part of AWS
+// with sign-ins of its own, as here China's, the first of them is asked for the
+// account too.
 func TestEKSListNamed(t *testing.T) {
 	o := &lines{t: t, answers: map[string]any{
 		"aws sts get-caller-identity --profile=cn --output=json --region=cn-north-1": `{"Account": "111122223333", "Arn": "arn:aws-cn:sts::111122223333:assumed-role/Admin/jane"}`,
@@ -142,10 +142,16 @@ func TestEKSListThatFails(t *testing.T) {
 			t.Errorf("%s: %v, %v, asked %q", name, l, err, o.asked)
 		}
 	}
-	// An answer without a list is not an empty list.
-	o := &lines{t: t, answers: map[string]any{who + " --region=us-west-2": jane, "aws eks list-clusters --region=us-west-2 --output=json": `{}`}}
-	if l, err := eks.List(context.Background(), o.run, Access{}, []string{"us-west-2"}); err != nil || len(l.Missed) != 1 || l.Missed[0].Err.Error() != "aws: its answer holds no list of clusters" {
-		t.Errorf("%v, %v", l, err)
+	// An answer without a list is not an empty list; and a region that is not
+	// enabled refuses a sign-in that works.
+	for answer, want := range map[any]string{
+		`{}`:                                    "aws: its answer holds no list of clusters",
+		failed(testdata(t, "eks-badtoken.txt")): "aws: The security token included in the request is invalid (UnrecognizedClientException); the sign-in works, so this may be a region the account has not enabled",
+	} {
+		o := &lines{t: t, answers: map[string]any{who: jane, "aws eks list-clusters --region=af-south-1 --output=json": answer}}
+		if l, err := eks.List(context.Background(), o.run, Access{}, []string{"af-south-1"}); err != nil || len(l.Missed) != 1 || l.Missed[0].Err.Error() != want {
+			t.Errorf("%v, %v; want %s", l, err, want)
+		}
 	}
 }
 

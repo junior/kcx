@@ -245,7 +245,7 @@ id    = "` + ashburn + `2"
 	}
 	r = f.kcx(e, l, "3\n", "oci", "--readonly")
 	want = "kcx: added new to " + path + "\nkcx: new has no public endpoint: it answers only from inside its network\n" +
-		"kcx: new may not be ready to fetch: Oracle Cloud calls it creating\nkcx: kcx new switches to it, and fetches it the first time\n"
+		"kcx: new may not be ready: Oracle Cloud calls it creating\nkcx: kcx new switches to it, and fetches it the first time\n"
 	if r.err != "" || r.out != want {
 		t.Errorf("%+v", r)
 	}
@@ -549,7 +549,7 @@ id    = "`+chicago+`3"
 	if c.ID != chicago+"4" || c.Group != "oci-2" || set.ProviderOf(c).Name != "oci-2" || set.Groups["oci"].Source != mine {
 		t.Errorf("%+v", c)
 	}
-	if r := f.kcx(e, l, noTerminal); r.err != "" || r.out != "CLOUD  NAME                TOOL         CLUSTERS\naws    AWS (EKS)           aws (found)  0\noci    Oracle Cloud (OKE)  oci (found)  7\n" {
+	if r := f.kcx(e, l, noTerminal); r.err != "" || r.out != "CLOUD  NAME                TOOL         CLUSTERS\naws    AWS (EKS)           aws (found)  0\nazure  Azure (AKS)         az (found)   0\noci    Oracle Cloud (OKE)  oci (found)  7\n" {
 		t.Errorf("kcx cloud: %+v", r)
 	}
 }
@@ -661,7 +661,7 @@ func TestCloudRefusesFirst(t *testing.T) {
 		setup func(e env, l layout.Layout)
 		err   string
 	}{
-		"another cloud":       {args: []string{"nosuch"}, err: "usage: kcx cloud knows aws (AWS), oci (Oracle Cloud), not nosuch"},
+		"another cloud":       {args: []string{"nosuch"}, err: "usage: kcx cloud knows aws (AWS), azure (Azure), oci (Oracle Cloud), not nosuch"},
 		"no cloud":            {args: []string{"--all"}, err: "usage: name the cloud first: kcx cloud ["},
 		"an option":           {args: []string{"oci", "--force"}, err: "usage: unknown option --force: kcx cloud ["},
 		"an option's value":   {args: []string{"oci", "--region"}, err: "usage: --region needs a value"},
@@ -888,7 +888,8 @@ func TestCloudCompletion(t *testing.T) {
 		words []string
 		want  string
 	}{
-		{[]string{"cloud"}, "aws\noci\n"},
+		{[]string{"cloud"}, "aws\nazure\noci\n"},
+		{[]string{"cloud", "azure"}, "--all\n--subscription\n--readonly\n--dry-run\n"},
 		{[]string{"cloud", "aws"}, "--all\n--account\n--region\n--readonly\n--dry-run\n"},
 		{[]string{"cloud", "nosuch"}, ""},
 		{[]string{"cloud", "oci"}, "--all\n--account\n--auth\n--region\n--readonly\n--dry-run\n"},

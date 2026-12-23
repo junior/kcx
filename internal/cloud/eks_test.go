@@ -238,6 +238,7 @@ func TestAWSMessage(t *testing.T) {
 		{"eks-login-none.txt", "Error loading login session token: Unable to load a existing login session for session arn:aws:iam::111122223333:user/jane, Please reauthenticate with 'aws login'.", ""},
 		{"eks-sso-expired.txt", "The SSO session associated with this profile has expired or is otherwise invalid. To refresh this SSO session run aws sso login with the corresponding profile.", ""},
 		{"eks-sso-none.txt", "Error loading SSO Token: Token for my does not exist", awsSignIn},
+		{"eks-sso-over.txt", "Error when retrieving token from sso: Token has expired and refresh failed", awsSignIn},
 		{"eks-no-profile.txt", "The config profile (nosuch) could not be found", awsSignIn},
 		{"eks-helper.txt", "Error when retrieving credentials from custom-process: the helper says no", awsSignIn},
 		{"eks-mfa.txt", "it asks for an MFA code", awsMFA},
@@ -264,6 +265,8 @@ func TestAWSMessage(t *testing.T) {
 		"a warning of Python's\n\nAn error occurred (AccessDenied) when calling the GetCallerIdentity operation: No.\n":                                  "No (AccessDenied)",
 		"\naws: [ERROR]: Error when retrieving credentials from custom-process: one\ntwo\n":                                                              "Error when retrieving credentials from custom-process: one two",
 		"\naws: [ERROR]: An error occurred (AccessDeniedException) when calling the ListClusters operation: User: arn:aws:iam::1:user/j is not authorized to perform: eks:ListClusters on resource: arn:aws:eks:us-west-2:1:cluster/* with an explicit deny in a service control policy\n": "User: arn:aws:iam::1:user/j is not authorized to perform: eks:ListClusters with an explicit deny in a service control policy (AccessDeniedException)",
+		"\naws: [ERROR]: An error occurred (AccessDenied) when calling the AssumeRole operation: User: arn:aws:iam::1:user/j is not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::2:role/admin\n":                                                                        "User: arn:aws:iam::1:user/j is not authorized to perform: sts:AssumeRole on resource: arn:aws:iam::2:role/admin (AccessDenied)",
+		"\naws: [ERROR]: An error occurred (AccessDeniedException) when calling the DescribeCluster operation: No on resource: arn:aws-us-gov:eks:us-gov-west-1:1:cluster/web\n":                                                                                                           "No (AccessDeniedException)",
 	} {
 		if got := eks.Failed([]byte(out), errors.New("exit status 254")).Text; got != want {
 			t.Errorf("%q: %q, want %q", out, got, want)

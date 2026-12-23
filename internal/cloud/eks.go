@@ -217,9 +217,12 @@ func eksOther(got string, r Ref) error {
 
 var (
 	awsError = regexp.MustCompile(`^An error occurred \((\w+)\)(?: when calling the \w+ operation)?(?: \([^)]*\))?: (.+)$`)
-	// awsResource is the part of a refusal that names what was asked for. kcx has
-	// said that, and in each region it is another.
-	awsResource = regexp.MustCompile(` on resource: \S+`)
+	// awsResource is the part of a refusal that names the cluster asked for, or all
+	// of a region's. kcx has said that, and in each region it is another. A role that
+	// was refused is news.
+	awsResource = regexp.MustCompile(` on resource: arn:aws[a-z-]*:eks:\S+`)
+	// awsSSO is a sign-in with SSO that is over, in a message without a code.
+	awsSSO = regexp.MustCompile(`\bsso\b`)
 	// awsUnsigned are the codes for a sign-in that is over, or never was.
 	awsUnsigned = regexp.MustCompile(`^(ExpiredToken|ExpiredTokenException|RequestExpired|InvalidClientTokenId|UnrecognizedClientException|InvalidSignatureException|SignatureDoesNotMatch|AuthFailure|NoCredentials)$`)
 )
@@ -247,7 +250,7 @@ func awsMessage(output []byte) (text, advice string) {
 	switch {
 	case strings.Contains(low, "aws login"), strings.Contains(low, "aws sso login"), strings.Contains(low, "aws configure"):
 		// It says itself what to do.
-	case awsUnsigned.MatchString(code), code == "" && (strings.Contains(low, "credentials") || strings.Contains(low, "profile") || strings.Contains(low, "sso ")):
+	case awsUnsigned.MatchString(code), code == "" && (strings.Contains(low, "credentials") || strings.Contains(low, "profile") || awsSSO.MatchString(low)):
 		advice = awsSignIn
 	}
 	return text, advice

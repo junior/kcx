@@ -331,11 +331,21 @@ func TestGcloudMessage(t *testing.T) {
 			t.Errorf("%s: %q, %q; want %q, %q", c.file, text, advice, c.want, c.advice)
 		}
 	}
+	// Who asked, in gcloud's own sentences.
+	const (
+		no = "ERROR: (gcloud.container.clusters.list) ResponseError: code=403, message=No. "
+		as = "This command is authenticated as jane@example.com which is the active account specified by the [core/account] property"
+	)
 	for out, want := range map[string]string{
 		"": "gcloud: failed (exit status 1)",
 		"WARNING: x\r\nERROR: (gcloud.container.clusters.list) unrecognized arguments: --nosuch \r\n\r\nTo search the help text of gcloud commands, run:\r\n  gcloud help -- SEARCH_TERMS\r\n":                                                                         "gcloud: unrecognized arguments: --nosuch",
 		"ERROR: (gcloud.container.clusters.list) Reauthentication failed. cannot prompt during non-interactive execution.\nPlease run:\n\n  $ gcloud auth login\n\nto obtain new credentials.\n":                                                                       "gcloud: Reauthentication failed. cannot prompt during non-interactive execution; sign in with gcloud auth login",
 		"ERROR: (gcloud.container.clusters.list) ResponseError: code=403, message=This API method requires billing to be enabled. Please enable billing on project #x by visiting https://e.x/y then retry. If you enabled billing for this project recently, wait.\n": "gcloud: This API method requires billing to be enabled. Please enable billing on project #x by visiting https://e.x/y then retry (403)",
+		no + as + ".": "gcloud: No (403, as jane@example.com)",
+		no + as + ". Impersonation is used to impersonate robot@x.iam.gserviceaccount.com.":                                                "gcloud: No (403, as robot@x.iam.gserviceaccount.com through jane@example.com)",
+		no + as + ". Impersonation is used to impersonate robot@x.iam.gserviceaccount.com via delegate chain: a@x.example, b@x.example.":   "gcloud: No (403, as robot@x.iam.gserviceaccount.com through jane@example.com)",
+		no + "This command is authenticated with an access token from the CLOUDSDK_AUTH_ACCESS_TOKEN environment variable.":                "gcloud: No (403, with an access token)",
+		no + "This command is authenticated as jane@example.com using the credentials in /x/key.json, specified by the [auth/x] property.": "gcloud: No (403, as jane@example.com)",
 		"env: python3: No such file or directory\n":                   "gcloud: env: python3: No such file or directory",
 		"ERROR: (gcloud.container.clusters.list) One.\nERROR: Two.\n": "gcloud: One",
 	} {

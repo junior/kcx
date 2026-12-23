@@ -276,9 +276,10 @@ func gcloudPartial(stderr []byte) error {
 var (
 	gcloudMissing = regexp.MustCompile(`WARNING: The following zones did not respond: (.+?)\. List results`)
 	gcloudError   = regexp.MustCompile(`^ERROR: (?:\(gcloud[\w.-]*\) )?(?:ResponseError: code=(\d+), message=)?(.+)$`)
-	// gcloudAs is what gcloud adds where a service said no, and gcloudAgain what the
+	// gcloudAs is what gcloud adds where a service said no: who asked, and as whom
+	// where that was in the name of a service account. gcloudAgain is what the
 	// service adds.
-	gcloudAs    = regexp.MustCompile(` This command is authenticated as (\S+) .*$`)
+	gcloudAs    = regexp.MustCompile(` This command is authenticated (as \S+|with an access token) .*?(?: Impersonation is used to impersonate (\S+?)(?: via delegate chain: .*)?\.)?$`)
 	gcloudAgain = regexp.MustCompile(` If you enabled (?:this API|billing).*$`)
 	// gcloudToken is how gcloud reports that a sign-in was not renewed.
 	gcloudToken = regexp.MustCompile(`^(There was a problem refreshing .*?): \('(.*?)', .*$`)
@@ -309,8 +310,11 @@ func gcloudMessage(output []byte) (text, advice string) {
 	text = gcloudAgain.ReplaceAllString(gcloudAs.ReplaceAllString(text, ""), "")
 	text = strings.TrimSuffix(gcloudToken.ReplaceAllString(azURL.ReplaceAllString(text, ""), "$1: $2"), ".")
 	if code != "" {
-		if who != nil {
-			code += ", as " + who[1]
+		switch {
+		case who != nil && who[2] != "":
+			code += ", as " + who[2] + " through " + strings.TrimPrefix(who[1], "as ")
+		case who != nil:
+			code += ", " + who[1]
 		}
 		text += " (" + code + ")"
 	}

@@ -26,6 +26,7 @@ var gke = &Cloud{
 	PlaceForm:   "my-project-123456",
 	ValidPlace:  projectID.MatchString,
 	AccountVars: []string{"CLOUDSDK_CORE_ACCOUNT"},
+	ChooserVar:  "CLOUDSDK_ACTIVE_CONFIG_NAME",
 	Env: map[string]string{
 		// gcloud would ask before it signs in again, or enables an API.
 		"CLOUDSDK_CORE_DISABLE_PROMPTS":             "1",
@@ -39,6 +40,7 @@ var gke = &Cloud{
 	Parse:     gkeParse,
 	fetchArgs: gkeFetchArgs,
 	list:      gkeList,
+	chosen:    gkeChosen,
 	get:       gkeGet,
 	message:   gcloudMessage,
 	partial:   gcloudPartial,
@@ -103,24 +105,35 @@ func gkeFetchArgs(a Access, r Ref, endpoint, _ string) []string {
 	return args
 }
 
+// gcloudCurrent asks gcloud which account and project it calls current.
+func gcloudCurrent(ask ask) (account, project string, err error) {
+	var ans struct {
+		Core struct {
+			Account string `json:"account"`
+			Project string `json:"project"`
+		} `json:"core"`
+	}
+	err = ask(&ans, gcloud(Access{}, "config", "list", "core/", "--format=json"))
+	return ans.Core.Account, ans.Core.Project, err
+}
+
+// gkeChosen is the account of the configuration that is active.
+func gkeChosen(ask ask) (string, error) {
+	account, _, err := gcloudCurrent(ask)
+	return account, err
+}
+
 // gkeList asks each project for its clusters, side by side: those named, or the
 // one that gcloud calls current. An account may see hundreds, so kcx does not go
 // through them all.
 func gkeList(ask ask, a Access, projects []string) (Listing, error) {
 	var notes []string
 	if len(projects) == 0 {
-		var ans struct {
-			Core struct {
-				Account string `json:"account"`
-				Project string `json:"project"`
-			} `json:"core"`
-		}
-		if err := ask(&ans, gcloud(Access{}, "config", "list", "core/", "--format=json")); err != nil {
-			return Listing{}, err
-		}
-		p := ans.Core.Project
+		account, p, err := gcloudCurrent(ask)
 		switch {
-		case p == "" && ans.Core.Account == "" && a.Account == "":
+		case err != nil:
+			return Listing{}, err
+		case p == "" && account == "" && a.Account == "":
 			return Listing{}, &Failure{Tool: "gcloud", Text: "it is signed in to no account", Advice: gcloudSignIn}
 		case p == "":
 			return Listing{}, errors.New("gcloud has no current project: name one with --project")

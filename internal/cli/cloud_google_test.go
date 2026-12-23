@@ -148,6 +148,39 @@ label    = "Google Cloud (GKE), jane@example.com"
 	if again := kcxCloud(f.run, e, l, noTerminal, "gke", "web", "--dry-run"); again != r {
 		t.Errorf("%+v\nwant\n%+v", again, r)
 	}
+
+	// So does the account of a configuration that this shell chose, which gcloud
+	// says, for an id too; where the account is named already it is not asked.
+	const ask = "gcloud config list core/ --format=json"
+	e["CLOUDSDK_ACTIVE_CONFIG_NAME"] = "work"
+	id := "projects/shop-dev/locations/us-central1/clusters/web"
+	for _, c := range []struct {
+		account string
+		args    []string
+		asked   int
+	}{{"", []string{"web"}, 2}, {"", []string{id}, 1}, {gcloudJane, []string{id}, 0}, {"", []string{id, "--account=" + gcloudJane}, 0}} {
+		e["CLOUDSDK_CORE_ACCOUNT"], f.asked = c.account, nil
+		got := kcxCloud(f.run, e, l, noTerminal, append([]string{"gke", "--dry-run"}, c.args...)...)
+		n := 0
+		for _, line := range f.asked {
+			if line == ask {
+				n++
+			}
+		}
+		if got.err != "" || got.out != r.out || n != c.asked {
+			t.Errorf("%q %q: %+v, asked %q", c.account, c.args, got, f.asked)
+		}
+	}
+	e["CLOUDSDK_CORE_ACCOUNT"] = ""
+	for answer, want := range map[string]string{
+		"!ERROR: (gcloud.config.list) No such configuration.\n": "gcloud: No such configuration",
+		`{"core": {"account": "--debug"}}`:                      "account \"--debug\" is not an account's name",
+	} {
+		f.answers[ask], f.asked = answer, nil
+		if got := kcxCloud(f.run, e, l, noTerminal, "gke", id); !strings.Contains(got.err, want) || len(f.asked) != 1 {
+			t.Errorf("%s: %+v, asked %q", answer, got, f.asked)
+		}
+	}
 }
 
 // A kube file that gcloud wrote is known by the names in it.

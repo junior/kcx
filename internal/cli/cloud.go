@@ -139,15 +139,25 @@ func (a *App) cmdCloud(args []string) error {
 	// What is listed as one account must be fetched as the same one, so an account
 	// that this shell's environment names goes into the profile like one given here.
 	for _, v := range cl.AccountVars {
-		if o.access.Account == "" {
-			o.access.Account = a.getenv(v)
+		name := a.getenv(v)
+		if o.access.Account != "" || name == "" {
+			continue
 		}
+		if a.getenv(cl.KeyVar) != "" {
+			a.warn("%s is set, and %s goes by that before %s: unset it for the clusters of %s", cl.KeyVar, cl.Tool, v, printable(name))
+			break
+		}
+		o.access.Account = name
 	}
 	if o.access.Auth == "" {
 		o.access.Auth = a.getenv(cl.AuthVar)
 	}
 	if err := o.access.Check(); err != nil {
 		return usagef("%s", err)
+	}
+	// An account given here goes before the keys, but kubectl gets it by its variable.
+	if o.access.Account != "" && a.getenv(cl.KeyVar) != "" {
+		a.warn("%s is set: while it is, kubectl signs in with that, not as %s", cl.KeyVar, o.access.Account)
 	}
 	// What can refuse comes before the wait for the cloud.
 	p := a.picker()
@@ -165,6 +175,11 @@ func (a *App) cmdCloud(args []string) error {
 	}
 	if _, err := lookPath(cl.Tool); err != nil {
 		return fmt.Errorf("%s is not on PATH: install %s's command line, which kcx lists and fetches the clusters with", cl.Tool, cl.Title)
+	}
+	if o.access.Account == "" {
+		if o.access.Account, err = a.chosenAccount(cl); err != nil {
+			return err
+		}
 	}
 	if len(o.ids) > 0 && len(o.names) == 0 {
 		return a.addFromCloud(o, nil, o.ids) // an id needs no list
@@ -245,6 +260,23 @@ func (a *App) cmdCloud(args []string) error {
 		}
 	}
 	return short
+}
+
+// chosenAccount is the account of the setup that this shell's environment has the
+// tool use, or "" where it has it use none.
+func (a *App) chosenAccount(cl *cloud.Cloud) (string, error) {
+	if a.getenv(cl.ChooserVar) == "" {
+		return "", nil
+	}
+	ctx, interrupted := untilInterrupt()
+	account, err := cl.Chosen(ctx, a.runTool(cl))
+	if interrupted() {
+		return "", exitError{130}
+	}
+	if err != nil {
+		return "", err
+	}
+	return account, cloud.Access{Account: account}.Check()
 }
 
 // untilInterrupt is a context that Ctrl-C ends, for running a cloud's tool: that

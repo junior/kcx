@@ -168,6 +168,46 @@ func TestCloudAWSAccounts(t *testing.T) {
 	}
 }
 
+// aws goes by keys in the environment before a profile that is named there. One
+// that is named here goes before those, though not for kubectl.
+func TestCloudAWSKeys(t *testing.T) {
+	const keys, kubectl = "kcx: AWS_ACCESS_KEY_ID is set, and aws goes by that before AWS_PROFILE: unset it for the clusters of ",
+		"kcx: AWS_ACCESS_KEY_ID is set: while it is, kubectl signs in with that, not as work\n"
+	for _, c := range []struct {
+		vars env
+		args []string
+		want string // the account, in the provider
+		said string
+	}{
+		{env{"AWS_PROFILE": "work", "AWS_DEFAULT_PROFILE": "old"}, nil, "", keys + "work\n"},
+		{env{"AWS_PROFILE": "wo\x1b[2Jrk"}, nil, "", keys + `wo\x1b[2Jrk` + "\n"},
+		{env{"AWS_PROFILE": "work"}, []string{"--account=work"}, "work", kubectl},
+		{env{}, []string{"--account=work"}, "work", kubectl},
+		{env{"AWS_PROFILE": "work", "AWS_ACCESS_KEY_ID": ""}, nil, "work", ""},
+		{env{}, nil, "", ""},
+	} {
+		e, l := cloudFixture(t)
+		e["AWS_ACCESS_KEY_ID"] = "madeup"
+		for k, v := range c.vars {
+			e[k] = v
+		}
+		option := ""
+		if c.want != "" {
+			option = " --profile=" + c.want
+		}
+		f := awsLines(t, option, jane, map[string][]string{"us-east-1": {"web"}})
+		r := kcxCloud(f.run, e, l, noTerminal, append([]string{"aws", "web"}, c.args...)...)
+		if want := c.said + "kcx: asking AWS for its clusters\n"; r.err != "" || r.errs != want {
+			t.Errorf("%v %v: %+v, want %q", c.vars, c.args, r, want)
+			continue
+		}
+		set := loadProfiles(t, l.Profiles)
+		if p := set.ProviderOf(set.Clusters["web"]); p.Account != c.want {
+			t.Errorf("%v %v: %+v", c.vars, c.args, p)
+		}
+	}
+}
+
 // By its ARN a cluster needs no list. Other clouds' options, and ids that are
 // not a cluster's, are refused before anything runs.
 func TestCloudAWSByID(t *testing.T) {

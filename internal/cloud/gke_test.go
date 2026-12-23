@@ -187,6 +187,7 @@ func TestGKEListThatFails(t *testing.T) {
 		"no project":           {Access{}, map[string]any{current: testdata(t, "gke-config-account.json")}, "gcloud has no current project: name one with --project", 0},
 		"no project, account":  {Access{Account: jane}, map[string]any{current: testdata(t, "gke-config-none.json")}, "gcloud has no current project: name one with --project", 0},
 		"a project's number":   {Access{}, map[string]any{current: `{"core": {"project": "123456789012"}}`}, "gcloud's current project is 123456789012, which is not a project's id: name one with --project", 0},
+		"no such setup":        {Access{}, map[string]any{current: failed("ERROR: (gcloud.config.list) No such configuration.\n")}, "gcloud: No such configuration", 0},
 		"signed out":           {Access{}, map[string]any{current: testdata(t, "gke-config.json"), inProject("shop-dev"): failed(testdata(t, "gke-signed-out.txt"))}, "gcloud: You do not currently have an active account selected; sign in with gcloud auth login", 0},
 		"a sign-in that ended": {Access{}, map[string]any{current: testdata(t, "gke-config.json"), inProject("shop-dev"): failed(testdata(t, "gke-expired.txt"))}, "gcloud: Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project (401, as " + jane + "); sign in with gcloud auth login", 0},
 		"no list":              {Access{}, map[string]any{current: testdata(t, "gke-config.json"), inProject("shop-dev"): "null"}, "", 1},
@@ -196,6 +197,26 @@ func TestGKEListThatFails(t *testing.T) {
 		if l, err := gke.List(context.Background(), o.run, c.access, nil); errText(err) != c.want || len(l.Missed) != c.missed || len(l.Clusters) != 0 {
 			t.Errorf("%s: %+v, %v; want %s", name, l, err, c.want)
 		}
+	}
+}
+
+// The account of the configuration that a shell chose, as gcloud says it.
+func TestGKEChosen(t *testing.T) {
+	for want, c := range map[string]struct {
+		answer any
+		err    string
+	}{
+		jane: {testdata(t, "gke-config.json"), ""},
+		"":   {testdata(t, "gke-config-none.json"), ""},
+	} {
+		o := &lines{t: t, answers: map[string]any{current: c.answer}}
+		if got, err := gke.Chosen(context.Background(), o.run); got != want || errText(err) != c.err {
+			t.Errorf("%q, %v; want %q", got, err, want)
+		}
+	}
+	o := &lines{t: t, answers: map[string]any{current: failed("ERROR: (gcloud.config.list) No such configuration.\n")}}
+	if got, err := gke.Chosen(context.Background(), o.run); got != "" || errText(err) != "gcloud: No such configuration" {
+		t.Errorf("%q, %v", got, err)
 	}
 }
 

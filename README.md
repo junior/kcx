@@ -197,9 +197,11 @@ no cloud credentials and stores none. `--account` names one of several sign-ins,
 kcx keeps it in the provider and in the kubeconfig, so that kubectl signs in as the
 account that listed the cluster. What each needs:
 
-- **aws**: `--account` is a profile of aws's, and so is `AWS_PROFILE`. For a role
-  that asks for an MFA code, run `aws sts get-caller-identity --profile NAME` in a
-  terminal first: aws keeps the session it gets.
+- **aws**: `--account` is a profile of aws's, and so is `AWS_PROFILE`. But aws takes
+  keys in `AWS_ACCESS_KEY_ID` first, and kubectl does so even where `--account` is
+  given: unset them to use a profile. For a role that asks for an MFA code, run
+  `aws sts get-caller-identity --profile NAME` in a terminal first: aws keeps the
+  session it gets.
 - **az**: there is no `--account`, since a cluster's id names its subscription. Where
   a cluster takes sign-ins of Entra ID, kubectl needs Azure's
   [kubelogin](https://github.com/Azure/kubelogin): `az aks install-cli` installs it,
@@ -207,8 +209,9 @@ account that listed the cluster. What each needs:
   another program). It signs in through the subscription that is current in az, so
   for a cluster in another tenant run `az account set --subscription NAME` first.
 - **gcloud**: `--account` is the address of an account it is signed in with, and so
-  is `CLOUDSDK_CORE_ACCOUNT`; without one, kubectl signs in with whichever is active
-  by then. It needs a plugin of gcloud's for that: `gcloud components install
+  is `CLOUDSDK_CORE_ACCOUNT`; where `CLOUDSDK_ACTIVE_CONFIG_NAME` names a
+  configuration, its account counts. Without one, kubectl signs in with whichever is
+  active by then. It needs a plugin of gcloud's for that: `gcloud components install
   gke-gcloud-auth-plugin`.
 - **oci**: an API key works as it is, and one with a passphrase needs that in
   `OCI_CLI_PASSPHRASE` or in oci's config file. After a browser sign-in (`oci session

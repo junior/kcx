@@ -52,6 +52,12 @@ type Cloud struct {
 	// way to sign in from. A cloud has no such choice where they are empty.
 	AccountVars []string
 	AuthVar     string
+	// ChooserVar is a variable that chooses an account without naming it, which
+	// Chosen then does.
+	ChooserVar string
+	// KeyVar is a variable that holds a sign-in itself, which the tool takes before
+	// an account of AccountVars, though not before one that a command names.
+	KeyVar string
 	// Env goes over the variables the tool runs with, where the user's settings
 	// could have it ask something or answer in another form.
 	Env map[string]string
@@ -62,6 +68,7 @@ type Cloud struct {
 
 	fetchArgs func(a Access, r Ref, endpoint, out string) []string
 	list      func(ask ask, a Access, places []string) (Listing, error)
+	chosen    func(ask ask) (string, error)
 	get       func(ask ask, a Access, r Ref) (Cluster, error)
 	message   func(output []byte) (text, advice string)
 	// partial, where a tool may succeed with a part of a list, finds what is missing
@@ -198,6 +205,11 @@ func (c *Cloud) Exec(ctx context.Context, args []string) (stdout, stderr []byte,
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err = cmd.Run()
 	return out.Bytes(), errb.Bytes(), err
+}
+
+// Chosen asks the tool which account ChooserVar has it use.
+func (c *Cloud) Chosen(ctx context.Context, run Run) (string, error) {
+	return c.chosen(c.asker(ctx, run))
 }
 
 // List asks the cloud for its clusters: in the places named, or in every one the

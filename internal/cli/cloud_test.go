@@ -876,6 +876,22 @@ func TestCloudInterrupted(t *testing.T) {
 			t.Errorf("during %s: %d calls not ended, %v, %q, %q", during, waiting.Load(), err, out.String(), errb.String())
 		}
 	}
+	// So it is while kcx asks for the account of gcloud's configuration.
+	e["CLOUDSDK_ACTIVE_CONFIG_NAME"] = "work"
+	run := func(ctx context.Context, args []string) ([]byte, []byte, error) {
+		if self, err := os.FindProcess(os.Getpid()); err != nil || self.Signal(os.Interrupt) != nil {
+			t.Error("no interrupt")
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+			t.Errorf("%q goes on", args)
+		}
+		return nil, nil, errors.New("signal: killed")
+	}
+	if r := kcxCloud(run, e, l, noTerminal, "gcp"); r != (result{err: exitError{130}.Error()}) {
+		t.Errorf("%+v", r)
+	}
 	if _, err := os.Stat(l.Profiles); err == nil {
 		t.Error("nothing is written")
 	}

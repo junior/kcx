@@ -24,6 +24,7 @@ var eks = &Cloud{
 	PlaceForm:   "us-east-1",
 	ValidPlace:  ValidRegion,
 	AccountVars: []string{"AWS_PROFILE", "AWS_DEFAULT_PROFILE"},
+	KeyVar:      "AWS_ACCESS_KEY_ID",
 	// The user's settings may have aws ask for a command's options, which fails
 	// without a terminal, or print its errors as a table.
 	Env:       map[string]string{"AWS_CLI_AUTO_PROMPT": "off", "AWS_CLI_ERROR_FORMAT": "legacy"},

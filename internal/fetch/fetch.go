@@ -143,13 +143,13 @@ func (r *Runner) Fetch(ctx context.Context, req Request) error {
 	}
 }
 
-// origin says, in brackets, where a fetch goes: the cloud and the region, or
-// the host and the user, those of them that the profile names.
+// origin says, in brackets, where a fetch goes: the cloud and the cluster's place
+// in it, or the host and the user, those of them that the profile names.
 func origin(p *profile.Provider, c *profile.Cluster, host, user string) string {
 	var parts []string
 	if cl := p.Cloud(); cl != nil {
-		region, _ := cl.Region(c.ID)
-		parts = []string{cl.Title, region}
+		ref, _ := cl.Parse(c.ID)
+		parts = []string{cl.Title, ref.Where}
 	} else {
 		if host != "" {
 			parts = append(parts, host)

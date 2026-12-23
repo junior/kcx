@@ -80,7 +80,7 @@ func search(next string, items ...item) string {
 
 const chicago, ashburn = "ocid1.cluster.oc1.us-chicago-1.", "ocid1.cluster.oc1.iad."
 
-func TestOKERegion(t *testing.T) {
+func TestOKEParse(t *testing.T) {
 	for id, want := range map[string]string{
 		"ocid1.cluster.oc1.us-chicago-1.aaaamadeup":    "us-chicago-1",
 		"ocid1.cluster.oc1.iad.aaaamadeup":             "us-ashburn-1", // the two regions whose ids carry a code
@@ -101,10 +101,16 @@ func TestOKERegion(t *testing.T) {
 		"ocid1.cluster.oc1.us-chicago-1.{env.HOME}":                           "",
 		"ocid1.cluster.oc1.us-chicago-1.aaaamadeup;ocid1.cluster.oc1.iad.aaa": "",
 	} {
-		got, ok := oke.Region(id)
-		if got != want || ok != (want != "") {
-			t.Errorf("Region(%q) = %q, %v; want %q", id, got, ok, want)
+		r, ok := oke.Parse(id)
+		if r.region != want || r.Where != want || ok != (want != "") || ok && r.ID != id {
+			t.Errorf("Parse(%q) = %+v, %v; want %q", id, r, ok, want)
 		}
+	}
+	if r, _ := oke.Parse(ashburn + "aaaamadeup"); strings.Join(r.Tags, " ") != "us-ashburn-1 us-ashburn-1-madeup" {
+		t.Errorf("what tells it from others of its name: %q", r.Tags)
+	}
+	if r, _ := oke.Parse(ashburn + "ab"); strings.Join(r.Tags, " ") != "us-ashburn-1 us-ashburn-1-ab" {
+		t.Errorf("a short one: %q", r.Tags)
 	}
 }
 
@@ -165,10 +171,15 @@ func TestOKEList(t *testing.T) {
 	if !slices.Equal(l.Clusters, want) {
 		t.Errorf("clusters:\n%v\nwant\n%v", l.Clusters, want)
 	}
-	if got := strings.Join(l.Regions, " "); got != "us-chicago-1 us-ashburn-1 us-phoenix-1 uk-london-1" {
+	for id, want := range map[string]bool{chicago + "9": true, ashburn + "9": true, "ocid1.cluster.oc1.phx.9": false, "ocid1.cluster.oc1.eu-frankfurt-1.9": false} {
+		if r, _ := oke.Parse(id); l.Covers(r) != want {
+			t.Errorf("only a region that answered in full tells of a cluster that is gone: %s, %v", id, !want)
+		}
+	}
+	if got := strings.Join(l.Places, " "); got != "us-chicago-1 us-ashburn-1 us-phoenix-1 uk-london-1" {
 		t.Errorf("regions asked: %s", got)
 	}
-	if len(l.Missed) != 1 || l.Missed[0].Region != "us-phoenix-1" || l.Missed[0].Err.Error() != "oci: Authorization failed or requested resource not found (404 NotAuthorizedOrNotFound)" {
+	if len(l.Missed) != 1 || l.Missed[0].Place != "us-phoenix-1" || l.Missed[0].Err.Error() != "oci: Authorization failed or requested resource not found (404 NotAuthorizedOrNotFound)" {
 		t.Errorf("missed: %v", l.Missed)
 	}
 	if len(o.calls) != 6 || !slices.Contains(o.calls[0], "region-subscription") {
@@ -275,7 +286,7 @@ func TestOKEGet(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		answer   any
-		endpoint string
+		endpoint string // private is the one that answers only from inside
 		err      string
 	}{
 		"as the tool prints it": {testdata(t, "oke-get.json"), "", ""},
@@ -295,11 +306,17 @@ func TestOKEGet(t *testing.T) {
 			}
 			continue
 		}
-		if want := (Cluster{ID: id, Name: "oke-demo", Region: "us-chicago-1", State: "active", Endpoint: c.endpoint}); errs[0] != nil || got[0] != want {
+		if want := (Cluster{ID: id, Name: "oke-demo", Region: "us-chicago-1", State: "active", Endpoint: c.endpoint, Ready: true, Inside: c.endpoint == "private"}); errs[0] != nil || got[0] != want {
 			t.Errorf("%s: %v, %v; want %v", name, got[0], errs[0], want)
 		}
 		if value(o.calls[0], "--region") != "us-chicago-1" {
 			t.Errorf("%s: the region is the id's: %v", name, o.calls[0])
+		}
+	}
+	for state, want := range map[string]bool{"UPDATING": true, "CREATING": false, "FAILED": false, "DELETED": false} {
+		o := &tool{t: t, answers: map[string]any{"get " + id: strings.Replace(get(`{}`, `{}`), "ACTIVE", state, 1)}}
+		if got, errs := oke.Get(context.Background(), o.run, Access{}, []string{id}); errs[0] != nil || got[0].Ready != want {
+			t.Errorf("%s: ready %v, %v", state, got[0].Ready, errs[0])
 		}
 	}
 	// What is no id of a cluster never becomes part of a command.
@@ -350,7 +367,7 @@ func TestNoAnswerInTime(t *testing.T) {
 		return nil, []byte("Warning: whatever\n"), errors.New("signal: killed")
 	}
 	l, err := oke.List(ctx, slow, Access{}, []string{"us-chicago-1", "us-ashburn-1"})
-	if err != nil || len(l.Missed) != 2 || l.Missed[1].Region != "us-ashburn-1" || l.Missed[1].Err.Error() != "oci: no answer within 30s" {
+	if err != nil || len(l.Missed) != 2 || l.Missed[1].Place != "us-ashburn-1" || l.Missed[1].Err.Error() != "oci: no answer within 30s" {
 		t.Fatalf("%v, %v", l, err)
 	}
 }

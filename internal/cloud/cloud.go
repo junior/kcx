@@ -8,6 +8,7 @@ package cloud
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,19 +39,38 @@ type Cloud struct {
 	Color     string   // and that group's colour
 	Tool      string   // the program: oci
 	IDForm    string   // what a cluster's id looks like, for a message
+	IDStarts  []string // how one begins, and no cluster's name does
 	Endpoints []string // what a cluster's endpoint key takes, the default first
-	// AccountVar and AuthVar are the variables the tool takes an account and a
-	// way to sign in from.
-	AccountVar, AuthVar string
+	// Place is what a listing goes through, and the option that names some of
+	// them: region. ValidPlace checks a name of one, and PlaceForm is an example.
+	Place, PlaceForm string
+	ValidPlace       func(string) bool
+	// AccountVars and AuthVar are the variables the tool takes an account and a
+	// way to sign in from. A cloud has no such choice where they are empty.
+	AccountVars []string
+	AuthVar     string
 
-	// Region is the region an id names, and false for what is no cluster id of
-	// this cloud. An id is checked here before it becomes part of a command.
-	Region func(id string) (string, bool)
+	// Parse reads a cluster's id, and says false for what is none of this cloud.
+	// An id is checked here before it becomes part of a command.
+	Parse func(id string) (Ref, bool)
 
-	fetchArgs func(a Access, id, endpoint, out string) []string
-	list      func(ask ask, a Access, regions []string) (Listing, error)
-	get       func(ask ask, a Access, id string) (Cluster, error)
+	fetchArgs func(a Access, r Ref, endpoint, out string) []string
+	list      func(ask ask, a Access, places []string) (Listing, error)
+	get       func(ask ask, a Access, r Ref) (Cluster, error)
 	message   func(output []byte) (text, advice string)
+	// silent says that the tool prints nothing at all for an empty list.
+	silent bool
+}
+
+// Ref is what a cluster's id says about it.
+type Ref struct {
+	ID    string // the id, in the one spelling kcx keeps
+	Where string // where the cluster is, for a person: a region
+	// Tags tell the cluster from others of its name, the shortest first.
+	Tags []string
+
+	region string // what a command needs beside the id
+	home   string // the part of the cloud whose full list has the cluster
 }
 
 // All are the clouds kcx knows.
@@ -104,24 +124,33 @@ func ValidRegion(s string) bool { return regionWord.MatchString(s) }
 
 // Cluster is one cluster, as its cloud describes it.
 type Cluster struct {
-	ID       string
-	Name     string // any text, and not unique
-	Region   string
-	State    string // in lower case: active, creating, failed
-	Endpoint string // from Get alone: the endpoint a fetch must name, "" for the default
+	ID     string
+	Name   string // any text, and not unique
+	Region string
+	State  string // in lower case: active, creating, failed
+
+	// From Get alone.
+	Endpoint string // the endpoint a fetch must name, "" for the default
+	Ready    bool   // its state is one to fetch it in
+	Inside   bool   // it answers only from inside its network
 }
 
 // Listing is what a cloud answered when asked for its clusters.
 type Listing struct {
-	Clusters []Cluster // region by region as asked, by name within one
-	Regions  []string  // the regions asked
-	Missed   []Missed  // the regions that gave no full answer
+	Clusters []Cluster // place by place as asked, by name within one
+	Places   []string  // the places asked, as a person knows them
+	Missed   []Missed  // the ones that gave no full answer
+	full     []string  // the homes, as in a Ref, of the ones that did
 }
 
-// Missed is a region that gave no answer, or one kcx could not use in full.
+// Covers says whether the listing would have the cluster r names, if it were
+// still there.
+func (l Listing) Covers(r Ref) bool { return slices.Contains(l.full, r.home) }
+
+// Missed is a place that gave no answer, or one kcx could not use in full.
 type Missed struct {
-	Region string
-	Err    error
+	Place string
+	Err   error
 }
 
 // Run runs a command of a cloud's tool and returns what it wrote. A test gives
@@ -141,11 +170,11 @@ func Exec(ctx context.Context, args []string) (stdout, stderr []byte, err error)
 	return out.Bytes(), errb.Bytes(), err
 }
 
-// List asks the cloud for its clusters: in the regions named, or in every
-// region the account uses. A region that does not answer is reported in Missed
-// and hides none of the others; an error means nothing could be asked.
-func (c *Cloud) List(ctx context.Context, run Run, a Access, regions []string) (Listing, error) {
-	return c.list(c.asker(ctx, run), a, regions)
+// List asks the cloud for its clusters: in the places named, or in every one the
+// account uses. A place that does not answer is reported in Missed and hides
+// none of the others; an error means nothing could be asked.
+func (c *Cloud) List(ctx context.Context, run Run, a Access, places []string) (Listing, error) {
+	return c.list(c.asker(ctx, run), a, places)
 }
 
 // Get describes the clusters with these ids, side by side: for each id a
@@ -153,13 +182,62 @@ func (c *Cloud) List(ctx context.Context, run Run, a Access, regions []string) (
 func (c *Cloud) Get(ctx context.Context, run Run, a Access, ids []string) ([]Cluster, []error) {
 	clusters, errs := make([]Cluster, len(ids)), make([]error, len(ids))
 	ask := c.asker(ctx, run)
-	sideBySide(len(ids), func(i int) { clusters[i], errs[i] = c.get(ask, a, ids[i]) })
+	sideBySide(len(ids), func(i int) {
+		r, ok := c.Parse(ids[i])
+		if !ok {
+			errs[i] = fmt.Errorf("%s is not the id of a cluster (%s)", oneLine(ids[i]), c.IDForm)
+			return
+		}
+		clusters[i], errs[i] = c.get(ask, a, r)
+	})
 	return clusters, errs
 }
 
 // FetchArgs is the command that writes a cluster's kubeconfig to the file out.
 func (c *Cloud) FetchArgs(a Access, id, endpoint, out string) []string {
-	return c.fetchArgs(a, id, endpoint, out)
+	r, _ := c.Parse(id)
+	return c.fetchArgs(a, r, endpoint, out)
+}
+
+// place is one of the parts of a cloud that a listing goes through.
+type place struct {
+	name string // as a person knows it
+	id   string // as the tool takes it
+	home string // as a Ref names it
+}
+
+// gather asks each place for its clusters, side by side. What a place names
+// comes back beside its error too, and a cluster that two of them name counts
+// once.
+func gather(places []place, clustersIn func(p place) ([]Cluster, error)) Listing {
+	type answer struct {
+		clusters []Cluster
+		err      error
+	}
+	answers := make([]answer, len(places))
+	sideBySide(len(places), func(i int) {
+		answers[i].clusters, answers[i].err = clustersIn(places[i])
+	})
+	var l Listing
+	seen := map[string]bool{}
+	for i, ans := range answers {
+		l.Places = append(l.Places, places[i].name)
+		if ans.err != nil {
+			l.Missed = append(l.Missed, Missed{Place: places[i].name, Err: ans.err})
+		} else {
+			l.full = append(l.full, places[i].home)
+		}
+		slices.SortFunc(ans.clusters, func(x, y Cluster) int {
+			return cmp.Or(strings.Compare(x.Name, y.Name), strings.Compare(x.ID, y.ID))
+		})
+		for _, c := range ans.clusters {
+			if !seen[c.ID] {
+				seen[c.ID] = true
+				l.Clusters = append(l.Clusters, c)
+			}
+		}
+	}
+	return l
 }
 
 // ask runs one command of a tool and reads its JSON answer into v.
@@ -176,8 +254,8 @@ func (c *Cloud) asker(ctx context.Context, run Run) ask {
 			}
 			return c.Failed(slices.Concat(stderr, []byte("\n"), stdout), err)
 		}
-		if len(bytes.TrimSpace(stdout)) == 0 {
-			return nil // how oci prints an empty list
+		if c.silent && len(bytes.TrimSpace(stdout)) == 0 {
+			return nil
 		}
 		if err := json.Unmarshal(stdout, v); err != nil {
 			return &Failure{Tool: c.Tool, Text: fmt.Sprintf("kcx cannot read its answer to %s (%v)", strings.Join(args[1:min(4, len(args))], " "), err)}

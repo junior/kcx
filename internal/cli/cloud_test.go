@@ -61,7 +61,7 @@ func (f *fakeCloud) run(_ context.Context, args []string) ([]byte, []byte, error
 		}
 		return c.state
 	}
-	regionOf := func(c fakeCluster) string { r, _ := cloud.All[0].Region(c.id); return r }
+	regionOf := func(c fakeCluster) string { r, _ := cloud.ByName("oci").Parse(c.id); return r.Where }
 	answer := func(asked string, data any) ([]byte, []byte, error) {
 		if msg := f.fails[asked]; msg != "" {
 			return nil, []byte(msg), errors.New("exit status 1")
@@ -626,6 +626,12 @@ func TestCloudRegionsThatFail(t *testing.T) {
 	if r := f.kcx(e, l, noTerminal, "oci"); r.err != "" || !strings.Contains(r.errs, "kcx: Oracle Cloud does not list a: if it is gone, take it out of "+path+"\nkcx: Oracle Cloud does not list b: ") || strings.Contains(r.errs, "not list c") {
 		t.Errorf("%+v", r)
 	}
+	// The default account may be another by now, and use other regions.
+	f.regions = []string{"us-chicago-1"}
+	if r := f.kcx(e, l, noTerminal, "oci"); r.err != "" || !strings.Contains(r.errs, "does not list a: ") || strings.Contains(r.errs, "does not list b") {
+		t.Errorf("a list says nothing of a region it did not go through: %+v", r)
+	}
+	f.regions = []string{"us-chicago-1", "us-ashburn-1"}
 	if r := f.kcx(e, l, noTerminal, "oci", "--account", "other"); strings.Contains(r.errs, "does not list") {
 		t.Errorf("another account's list says nothing of this one's: %+v", r)
 	}
@@ -826,7 +832,7 @@ func TestCloudWritesOnlyWhatLoads(t *testing.T) {
 	stale := loadProfiles(t, l.Profiles)
 	acmeSet(t, l.Profiles)
 	a := &App{stdout: io.Discard, stderr: io.Discard, getenv: e.get, lay: l}
-	err := a.writeClusters(cloudArgs{cloud: cloud.All[0]}, stale, []cloud.Cluster{{ID: chicago + "1", Name: "prod1", Region: "us-chicago-1", State: "active"}}, nil)
+	err := a.writeClusters(cloudArgs{cloud: cloud.ByName("oci")}, stale, []cloud.Cluster{{ID: chicago + "1", Name: "prod1", Region: "us-chicago-1", State: "active", Ready: true}}, nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "nothing was written, since the profiles would no longer load: cluster prod1 is defined in ") {
 		t.Errorf("%v", err)
 	}

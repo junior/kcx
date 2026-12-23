@@ -35,7 +35,7 @@ type cloudArgs struct {
 	names, ids    []string // the clusters to add, by what they are called and by id
 	all           bool
 	access        cloud.Access
-	regions       []string
+	places        []string // the regions, say, to look in: every one when empty
 	readonly, dry bool
 }
 
@@ -51,12 +51,15 @@ func parseCloud(args []string) (cloudArgs, error) {
 		}
 		return o, usagef("kcx cloud knows %s, not %s", strings.Join(known, ", "), printable(args[0]))
 	}
-	idWord, _, _ := strings.Cut(o.cloud.IDForm, ".")
+	placeOption := "--" + o.cloud.Place
+	startsID := func(arg string) bool {
+		return slices.ContainsFunc(o.cloud.IDStarts, func(start string) bool { return strings.HasPrefix(arg, start) })
+	}
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
 		option, value, inline := strings.Cut(arg, "=")
 		switch option {
-		case "--account", "--auth", "--region":
+		case "--account", "--auth", placeOption:
 			if !inline && i+1 < len(args) {
 				i++
 				value = args[i]
@@ -65,17 +68,17 @@ func parseCloud(args []string) (cloudArgs, error) {
 				return o, usagef("%s needs a value", option)
 			}
 		}
-		_, isID := o.cloud.Region(arg)
+		ref, isID := o.cloud.Parse(arg)
 		switch {
 		case option == "--account":
 			o.access.Account = value
 		case option == "--auth":
 			o.access.Auth = value
-		case option == "--region":
-			if !cloud.ValidRegion(value) {
-				return o, usagef("--region takes one region, such as us-ashburn-1, and can be given again; not %s", printable(value))
+		case option == placeOption:
+			if !o.cloud.ValidPlace(value) {
+				return o, usagef("%s takes one %s, such as %s, and can be given again; not %s", option, o.cloud.Place, o.cloud.PlaceForm, printable(value))
 			}
-			o.regions = append(o.regions, value)
+			o.places = append(o.places, value)
 		case arg == "--all":
 			o.all = true
 		case arg == "--readonly":
@@ -85,8 +88,8 @@ func parseCloud(args []string) (cloudArgs, error) {
 		case arg == "" || strings.HasPrefix(arg, "-"):
 			return o, usagef("unknown option %s: %s", printable(arg), cloudUsage)
 		case isID:
-			o.ids = append(o.ids, arg)
-		case strings.HasPrefix(arg, idWord+"."):
+			o.ids = append(o.ids, ref.ID)
+		case startsID(arg):
 			return o, usagef("%s is not the id of a cluster in %s (%s)", printable(arg), o.cloud.Title, o.cloud.IDForm)
 		default:
 			o.names = append(o.names, arg)
@@ -114,8 +117,10 @@ func (a *App) cmdCloud(args []string) error {
 	cl := o.cloud
 	// What is listed as one account must be fetched as the same one, so an account
 	// that this shell's environment names goes into the profile like one given here.
-	if o.access.Account == "" {
-		o.access.Account = a.getenv(cl.AccountVar)
+	for _, v := range cl.AccountVars {
+		if o.access.Account == "" {
+			o.access.Account = a.getenv(v)
+		}
 	}
 	if o.access.Auth == "" {
 		o.access.Auth = a.getenv(cl.AuthVar)
@@ -146,7 +151,7 @@ func (a *App) cmdCloud(args []string) error {
 
 	a.warn("asking %s for its clusters", cl.Title)
 	ctx, interrupted := untilInterrupt()
-	l, err := cl.List(ctx, a.runTool(), o.access, o.regions)
+	l, err := cl.List(ctx, a.runTool(), o.access, o.places)
 	if interrupted() {
 		return exitError{130}
 	}
@@ -154,12 +159,12 @@ func (a *App) cmdCloud(args []string) error {
 		return err
 	}
 	for _, m := range l.Missed {
-		a.warn("%s: %v", printable(m.Region), m.Err)
+		a.warn("%s: %v", printable(m.Place), m.Err)
 	}
 	var short error
 	if n := len(l.Missed); n > 0 {
-		short = fmt.Errorf("the list may be short: %s gave no full answer; to add a cluster that is not in it: kcx cloud %s ID", plural(n, "region"), cl.Name)
-	} else if len(o.regions) == 0 {
+		short = fmt.Errorf("the list may be short: %s gave no full answer; to add a cluster that is not in it: kcx cloud %s ID", plural(n, cl.Place), cl.Name)
+	} else if len(o.places) == 0 {
 		a.cloudGone(set, o, l)
 	}
 	names := a.cloudNames(set, cl, l.Clusters)
@@ -173,7 +178,7 @@ func (a *App) cmdCloud(args []string) error {
 		ids = append(ids, o.ids...)
 	case len(l.Clusters) == 0:
 		if short == nil {
-			a.warn("%s lists no cluster in %s; for one whose id you have: kcx cloud %s ID", cl.Title, printable(strings.Join(l.Regions, ", ")), cl.Name)
+			a.warn("%s lists no cluster in %s; for one whose id you have: kcx cloud %s ID", cl.Title, printable(strings.Join(l.Places, ", ")), cl.Name)
 		}
 	case o.all:
 		for _, c := range l.Clusters {
@@ -284,8 +289,8 @@ func (n clusterNames) of(id string) string {
 // id that a command provider takes as the host (how one was added before kcx knew
 // the cloud), and by the id a profile cluster's kube file signs in with. The
 // others get a name: that of a kube file with their id, else the cloud's, made to
-// fit; with the region where that name is not free, or the list has it twice; and
-// with the end of the id where the region is not enough.
+// fit; and where that name is not free, or the list has it twice, with what tells
+// the cluster from the others of its name, such as its region.
 func (a *App) cloudNames(set *profile.Set, cl *cloud.Cloud, list []cloud.Cluster) clusterNames {
 	n := clusterNames{has: map[string]string{}, would: map[string]string{}}
 	// The names that something has, in lower case: a file system may not tell Web
@@ -298,8 +303,8 @@ func (a *App) cloudNames(set *profile.Set, cl *cloud.Cloud, list []cloud.Cluster
 		take(w)
 	}
 	has := func(id, name string) {
-		if _, ok := cl.Region(id); ok && n.has[id] == "" {
-			n.has[id] = name
+		if r, ok := cl.Parse(id); ok && n.has[r.ID] == "" {
+			n.has[r.ID] = name
 		}
 	}
 	for _, name := range set.Names() {
@@ -359,14 +364,15 @@ func (a *App) cloudNames(set *profile.Set, cl *cloud.Cloud, list []cloud.Cluster
 		}
 	}
 	for _, c := range clash {
-		name := fitName(c.Name, c.Region)
-		end := c.ID[strings.LastIndexByte(c.ID, '.')+1:]
-		end = end[max(0, len(end)-6):]
-		if !free(name) {
-			name = fitName(c.Name, c.Region+"-"+end)
+		ref, _ := cl.Parse(c.ID)
+		name, tag := "", ""
+		for _, tag = range ref.Tags {
+			if name = fitName(c.Name, tag); free(name) {
+				break
+			}
 		}
 		for i := 2; !free(name); i++ {
-			name = fitName(c.Name, fmt.Sprintf("%s-%s-%d", c.Region, end, i))
+			name = fitName(c.Name, fmt.Sprintf("%s-%d", tag, i))
 		}
 		give(c, name)
 	}
@@ -383,8 +389,8 @@ func kubeID(cl *cloud.Cloud, file string) string {
 	for _, c := range cfg.Contexts {
 		if u := cfg.AuthInfos[c.AuthInfo]; u != nil && u.Exec != nil {
 			for _, arg := range u.Exec.Args {
-				if _, ok := cl.Region(arg); ok {
-					return arg
+				if r, ok := cl.Parse(arg); ok {
+					return r.ID
 				}
 			}
 		}
@@ -497,12 +503,14 @@ func findNamed(cl *cloud.Cloud, want []string, list []cloud.Cluster, names clust
 }
 
 // cloudGone names the clusters kcx has from this account that the cloud no longer
-// lists. Only a full listing can say so, and taking one out is the user's.
+// lists. Only a full listing can say so, and of the places it went through alone:
+// a cluster elsewhere is another account's. Taking one out is the user's.
 func (a *App) cloudGone(set *profile.Set, o cloudArgs, l cloud.Listing) {
 	for _, name := range set.Names() {
 		c := set.Clusters[name]
 		p := set.ProviderOf(c)
-		if p.Cloud() == o.cloud && p.Access() == o.access && !slices.ContainsFunc(l.Clusters, func(x cloud.Cluster) bool { return x.ID == c.ID }) {
+		ref, _ := o.cloud.Parse(c.ID)
+		if p.Cloud() == o.cloud && p.Access() == o.access && l.Covers(ref) && !slices.ContainsFunc(l.Clusters, func(x cloud.Cluster) bool { return x.ID == c.ID }) {
 			a.warn("%s does not list %s: if it is gone, take it out of %s", o.cloud.Title, name, c.Source)
 		}
 	}
@@ -627,10 +635,10 @@ func (a *App) writeClusters(o cloudArgs, set *profile.Set, clusters, list []clou
 		if added[i] != c.Name {
 			a.say("%s is %s in %s", added[i], printable(c.Name), cl.Title)
 		}
-		if c.Endpoint == "private" {
+		if c.Inside {
 			a.say("%s has no public endpoint: it answers only from inside its network", added[i])
 		}
-		if c.State != "active" && c.State != "updating" {
+		if !c.Ready {
 			a.say("%s may not be ready to fetch: %s calls it %s", added[i], cl.Title, printable(c.State))
 		}
 	}

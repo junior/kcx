@@ -369,7 +369,8 @@ func (p *Provider) checkKeys() error {
 }
 
 // checkKeys refuses what a fetch through p could not use, and an id that is not
-// one of the cloud's: it becomes a part of the command.
+// one of the cloud's: it becomes a part of the command. The id is kept as the
+// cloud's package writes it.
 func (c *Cluster) checkKeys(p *Provider) error {
 	cl := p.Cloud()
 	switch {
@@ -384,9 +385,11 @@ func (c *Cluster) checkKeys(p *Provider) error {
 	case c.Endpoint != "" && !slices.Contains(cl.Endpoints, c.Endpoint):
 		return fmt.Errorf("endpoint %q is not one of %s", c.Endpoint, strings.Join(cl.Endpoints, ", "))
 	}
-	if _, ok := cl.Region(c.ID); !ok {
+	ref, ok := cl.Parse(c.ID)
+	if !ok {
 		return fmt.Errorf("id %q is not a cluster's in %s (%s)", c.ID, cl.Title, cl.IDForm)
 	}
+	c.ID = ref.ID // a cloud may write one id in several ways; kcx compares them
 	return nil
 }
 

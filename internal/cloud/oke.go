@@ -6,30 +6,32 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 )
 
 // oke is Oracle Kubernetes Engine, through Oracle Cloud's command line, oci.
 var oke = &Cloud{
-	Name:       "oci",
-	Kind:       "oke",
-	Title:      "Oracle Cloud",
-	Label:      "Oracle Cloud (OKE)",
-	Color:      "cyan",
-	Tool:       "oci",
-	IDForm:     ocidForm,
-	Endpoints:  []string{"public", "private", "vcn-hostname", "legacy"},
-	AccountVar: "OCI_CLI_PROFILE",
-	AuthVar:    "OCI_CLI_AUTH",
-	Region:     okeRegion,
-	fetchArgs:  okeFetchArgs,
-	list:       okeList,
-	get:        okeGet,
-	message:    ociMessage,
+	Name:        "oci",
+	Kind:        "oke",
+	Title:       "Oracle Cloud",
+	Label:       "Oracle Cloud (OKE)",
+	Color:       "cyan",
+	Tool:        "oci",
+	IDForm:      "ocid1.cluster.REALM.REGION.UNIQUE",
+	IDStarts:    []string{"ocid1."},
+	Endpoints:   []string{"public", "private", "vcn-hostname", "legacy"},
+	Place:       "region",
+	PlaceForm:   "us-ashburn-1",
+	ValidPlace:  ValidRegion,
+	AccountVars: []string{"OCI_CLI_PROFILE"},
+	AuthVar:     "OCI_CLI_AUTH",
+	Parse:       okeParse,
+	fetchArgs:   okeFetchArgs,
+	list:        okeList,
+	get:         okeGet,
+	message:     ociMessage,
+	silent:      true,
 }
-
-const ocidForm = "ocid1.cluster.REALM.REGION.UNIQUE"
 
 const (
 	ociSignIn     = "sign in with oci setup config (an API key) or oci session authenticate (a browser, used with --auth security_token)"
@@ -38,22 +40,25 @@ const (
 	ociNoTenancy = "it finds no config file that names a tenancy"
 )
 
-// clusterOCID is ocidForm as a pattern, with room for the part Oracle reserves
+// clusterOCID is the form of an id, with room for the part Oracle reserves
 // between the last two.
 var clusterOCID = regexp.MustCompile(`^ocid1\.cluster\.[a-z0-9]+\.([a-z0-9]+(?:-[a-z0-9]+)*)(?:\.[A-Za-z0-9_-]+)+$`)
 
 // regionCodes are the two regions whose ids carry a code instead of the name.
 var regionCodes = map[string]string{"iad": "us-ashburn-1", "phx": "us-phoenix-1"}
 
-func okeRegion(id string) (string, bool) {
+func okeParse(id string) (Ref, bool) {
 	m := clusterOCID.FindStringSubmatch(id)
 	if m == nil || len(id) > 255 { // the length Oracle's API allows
-		return "", false
+		return Ref{}, false
 	}
-	if name, ok := regionCodes[m[1]]; ok {
-		return name, true
+	region := m[1]
+	if name, ok := regionCodes[region]; ok {
+		region = name
 	}
-	return m[1], true
+	end := id[strings.LastIndexByte(id, '.')+1:]
+	end = end[max(0, len(end)-6):]
+	return Ref{ID: id, Where: region, Tags: []string{region, region + "-" + end}, region: region, home: region}, true
 }
 
 // ociRetries is how often oci tries a call: enough for a moment of "too many
@@ -91,9 +96,8 @@ var okeEndpoints = map[string]string{
 // okeFetchArgs has oci write the account and the way to sign in into the
 // kubeconfig (--with-auth-context), so OCI_CLI_PROFILE in another shell cannot
 // send kubectl there as someone else.
-func okeFetchArgs(a Access, id, endpoint, out string) []string {
-	region, _ := okeRegion(id)
-	return oci(a, "ce", "cluster", "create-kubeconfig", "--cluster-id", id, "--region", region,
+func okeFetchArgs(a Access, r Ref, endpoint, out string) []string {
+	return oci(a, "ce", "cluster", "create-kubeconfig", "--cluster-id", r.ID, "--region", r.region,
 		"--file", out, "--token-version", "2.0.0", "--kube-endpoint", okeEndpoints[endpoint], "--with-auth-context")
 }
 
@@ -127,28 +131,11 @@ func okeList(ask ask, a Access, regions []string) (Listing, error) {
 			return Listing{}, errors.New("oci names no region that this account uses: name one with --region")
 		}
 	}
-	type answer struct {
-		clusters []Cluster
-		err      error
+	places := make([]place, len(regions))
+	for i, r := range regions {
+		places[i] = place{name: r, id: r, home: r}
 	}
-	answers := make([]answer, len(regions))
-	sideBySide(len(regions), func(i int) {
-		answers[i].clusters, answers[i].err = okeSearch(ask, a, regions[i])
-	})
-	l := Listing{Regions: regions}
-	seen := map[string]bool{}
-	for i, ans := range answers {
-		if ans.err != nil {
-			l.Missed = append(l.Missed, Missed{Region: regions[i], Err: ans.err})
-		}
-		for _, c := range ans.clusters {
-			if !seen[c.ID] {
-				seen[c.ID] = true
-				l.Clusters = append(l.Clusters, c)
-			}
-		}
-	}
-	return l, nil
+	return gather(places, func(p place) ([]Cluster, error) { return okeSearch(ask, a, p.id) }), nil
 }
 
 // maxPages bounds a listing of one region: 50 pages hold 50,000 clusters.
@@ -188,23 +175,17 @@ func okeSearch(ask ask, a Access, region string) ([]Cluster, error) {
 			if state == "deleted" || state == "deleting" {
 				continue
 			}
-			home, ok := okeRegion(it.ID)
+			r, ok := okeParse(it.ID)
 			if !ok {
 				odd = it.ID
 				continue
 			}
-			found = append(found, Cluster{ID: it.ID, Name: it.Name, Region: home, State: state})
+			found = append(found, Cluster{ID: r.ID, Name: it.Name, Region: r.region, State: state})
 		}
 		if page = ans.Next; page == "" {
 			break
 		}
 	}
-	slices.SortFunc(found, func(x, y Cluster) int {
-		if n := strings.Compare(x.Name, y.Name); n != 0 {
-			return n
-		}
-		return strings.Compare(x.ID, y.ID)
-	})
 	switch {
 	case page != "":
 		return found, fmt.Errorf("more than %d pages of clusters; the rest is not shown", maxPages)
@@ -217,11 +198,7 @@ func okeSearch(ask ask, a Access, region string) ([]Cluster, error) {
 // okeGet describes one cluster, and picks the endpoint a fetch must name: the
 // public one where there is one, else the private one, else the one Oracle calls
 // legacy, of old clusters whose API server is not in the customer's network.
-func okeGet(ask ask, a Access, id string) (Cluster, error) {
-	region, ok := okeRegion(id)
-	if !ok {
-		return Cluster{}, fmt.Errorf("%s is not the id of a cluster (%s)", oneLine(id), ocidForm)
-	}
+func okeGet(ask ask, a Access, r Ref) (Cluster, error) {
 	var ans struct {
 		Data struct {
 			ID        string `json:"id"`
@@ -237,18 +214,19 @@ func okeGet(ask ask, a Access, id string) (Cluster, error) {
 			} `json:"endpoint-config"`
 		} `json:"data"`
 	}
-	if err := ask(&ans, append(oci(a, "ce", "cluster", "get", "--cluster-id", id, "--region", region), ociJSON...)); err != nil {
+	if err := ask(&ans, append(oci(a, "ce", "cluster", "get", "--cluster-id", r.ID, "--region", r.region), ociJSON...)); err != nil {
 		return Cluster{}, err
 	}
 	d := ans.Data
-	if d.ID != id {
+	if d.ID != r.ID {
 		return Cluster{}, &Failure{Tool: "oci", Text: "its answer describes another cluster, or none"}
 	}
-	c := Cluster{ID: id, Name: d.Name, Region: region, State: strings.ToLower(d.State)}
+	c := Cluster{ID: r.ID, Name: d.Name, Region: r.region, State: strings.ToLower(d.State)}
+	c.Ready = c.State == "active" || c.State == "updating"
 	switch {
 	case d.Endpoints.Public != "" || d.Config.Public:
 	case d.Endpoints.Private != "":
-		c.Endpoint = "private"
+		c.Endpoint, c.Inside = "private", true
 	case d.Endpoints.Legacy != "":
 		c.Endpoint = "legacy"
 	}

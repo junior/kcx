@@ -43,6 +43,9 @@ func TestExec(t *testing.T) {
 	}
 }
 
+// partly is the answer of a run that succeeds and warns on its other output.
+type partly struct{ out, errs string }
+
 // lines is a stand-in for a cloud's tool that knows whole commands: what it
 // prints to each, or a failed. It keeps the commands it was given.
 type lines struct {
@@ -62,6 +65,8 @@ func (l *lines) run(_ context.Context, args []string) ([]byte, []byte, error) {
 		return []byte(a), []byte("WARNING: a line that means nothing\n"), nil
 	case failed:
 		return nil, []byte(a), errors.New("exit status 1")
+	case partly:
+		return []byte(a.out), []byte(a.errs), nil
 	}
 	l.t.Errorf("no answer prepared for: %s", line)
 	return nil, nil, errors.New("exit status 9")
@@ -91,8 +96,11 @@ func TestClouds(t *testing.T) {
 // No cloud takes another's id, nor a word that is none.
 func TestParseOneCloudOnly(t *testing.T) {
 	for id, want := range map[string]*Cloud{
-		"ocid1.cluster.oc1.iad.aaaamadeup":                 oke,
-		"arn:aws:eks:us-west-2:111122223333:cluster/web":   eks,
+		"ocid1.cluster.oc1.iad.aaaamadeup":               oke,
+		"arn:aws:eks:us-west-2:111122223333:cluster/web": eks,
+		"projects/shop/locations/us-east1/clusters/web":  gke,
+		"gke_shop_us-east1-b_web":                        gke,
+		"/subscriptions/11111111-0000-0000-0000-000000000001/resourceGroups/rg/providers/Microsoft.ContainerService/managedClusters/web": aks,
 		"arn:aws:eks:us-west-2:111122223333:nodegroup/web": nil,
 		"web": nil,
 		"":    nil,

@@ -190,7 +190,7 @@ func eksGet(ask ask, a Access, r Ref) (Cluster, error) {
 // eksFetched checks that the kubeconfig aws wrote is for the cluster asked for,
 // and not for one of the same name in another account: aws calls the file's
 // cluster by its id.
-func eksFetched(r Ref, file string) error {
+func eksFetched(_ Access, r Ref, file string) error {
 	cfg, err := kubeconfig.LoadFile(file)
 	if err != nil {
 		return err

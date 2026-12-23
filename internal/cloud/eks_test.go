@@ -204,23 +204,23 @@ func errText(err error) string {
 // aws finds a cluster by its name, in whatever account it signs in to.
 func TestEKSFetched(t *testing.T) {
 	file := filepath.Join("testdata", "eks-kubeconfig.yaml")
-	if err := eks.Fetched(west+"web", file); err != nil {
+	if err := eks.Fetched(Access{}, west+"web", file); err != nil {
 		t.Error(err)
 	}
-	if err := eks.Fetched("arn:aws:eks:us-west-2:444455556666:cluster/web", file); err == nil || !strings.HasPrefix(err.Error(), "aws: it signs in to account 111122223333, and the cluster is in 444455556666; ") {
+	if err := eks.Fetched(Access{}, "arn:aws:eks:us-west-2:444455556666:cluster/web", file); err == nil || !strings.HasPrefix(err.Error(), "aws: it signs in to account 111122223333, and the cluster is in 444455556666; ") {
 		t.Errorf("another account's: %v", err)
 	}
-	if err := eks.Fetched(west+"api", file); err == nil || err.Error() != "aws: its answer is about another cluster, or none" {
+	if err := eks.Fetched(Access{}, west+"api", file); err == nil || err.Error() != "aws: its answer is about another cluster, or none" {
 		t.Errorf("another cluster's: %v", err)
 	}
 	empty := filepath.Join(t.TempDir(), "empty")
 	if err := os.WriteFile(empty, []byte("apiVersion: v1\nkind: Config\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := eks.Fetched(west+"web", empty); err == nil || err.Error() != "aws: its answer is about another cluster, or none" {
+	if err := eks.Fetched(Access{}, west+"web", empty); err == nil || err.Error() != "aws: its answer is about another cluster, or none" {
 		t.Errorf("none: %v", err)
 	}
-	if err := eks.Fetched(west+"web", empty+".gone"); err == nil {
+	if err := eks.Fetched(Access{}, west+"web", empty+".gone"); err == nil {
 		t.Error("no file")
 	}
 }

@@ -1,0 +1,16 @@
+ERROR: (gcloud.container.clusters.list) There was a problem refreshing auth tokens for account jane@shop-dev.iam.gserviceaccount.com: ('invalid_grant: Token has been expired or revoked.', {'error': 'invalid_grant', 'error_description': 'Token has been expired or revoked.'})
+Please run:
+
+  $ gcloud auth activate-service-account --key-file=SERVICE_ACCOUNT_FILE_PATH
+
+Or:
+
+  $ gcloud auth login --cred-file=SERVICE_ACCOUNT_FILE_PATH
+
+to obtain new credentials.
+
+If you have already logged in with a different account, run:
+
+  $ gcloud config set account ACCOUNT
+
+to select an already authenticated account to use.

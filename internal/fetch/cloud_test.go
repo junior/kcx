@@ -135,6 +135,55 @@ id    = "arn:aws:eks:us-west-2:111122223333:cluster/web"
 	}
 }
 
+// fakeGcloud writes to the file that KUBECONFIG names, as gcloud does, and says on
+// its first line how it was run.
+const fakeGcloud = `#!/bin/sh
+cat > "$KUBECONFIG" <<END
+# $CLOUDSDK_CORE_DISABLE_PROMPTS $CLOUDSDK_CORE_VERBOSITY $*
+apiVersion: v1
+kind: Config
+clusters: [{name: gke_shop_us-east1_web, cluster: {server: "https://203.0.113.10"}}]
+contexts: [{name: gke_shop_us-east1_web, context: {cluster: gke_shop_us-east1_web, user: gke_shop_us-east1_web}}]
+current-context: gke_shop_us-east1_web
+users: [{name: gke_shop_us-east1_web, user: {exec: {apiVersion: client.authentication.k8s.io/v1beta1, command: gke-gcloud-auth-plugin, provideClusterInfo: true}}}]
+END
+echo "kubeconfig entry generated for web." >&2
+`
+
+// gcloud takes its file from KUBECONFIG, and leaves the account out of it: kcx has
+// kubectl sign in with the one the profile names.
+func TestCloudFetchKeepsTheAccount(t *testing.T) {
+	needsPOSIX(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "gcloud"), []byte(fakeGcloud), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	prof, out := filepath.Join(dir, "cloud.toml"), filepath.Join(dir, "kubeconfig")
+	for account, want := range map[string]string{
+		"":                               "# 1 warning container clusters get-credentials web --location=us-east1 --project=shop\n",
+		"account = \"jane@example.com\"": "      - --account=jane@example.com\n",
+	} {
+		if err := os.WriteFile(prof, []byte("[provider.gcp]\nkind = \"gke\"\n"+account+"\n[group.gcp]\nprovider = \"gcp\"\n[cluster.web]\ngroup = \"gcp\"\nid = \"projects/shop/locations/us-east1/clusters/web\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		set, err := profile.Load([]string{prof})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := set.Lookup("web")
+		var said, errb bytes.Buffer
+		r := &Runner{Stdin: strings.NewReader(""), Stdout: &said, Stderr: &errb, Getenv: func(string) string { return "" },
+			Environ: []string{"PATH=" + os.Getenv("PATH"), "CLOUDSDK_CORE_VERBOSITY=none", "KUBECONFIG=/nosuch"}}
+		if err := r.Fetch(context.Background(), Request{Set: set, Cluster: c, Out: out}); err != nil || said.Len() != 0 || errb.String() != "kcx: fetching web (Google Cloud, us-east1)\n" {
+			t.Errorf("%s: %v, %q, %q", account, err, said.String(), errb.String())
+		}
+		if got, _ := os.ReadFile(out); !strings.Contains(string(got), want) {
+			t.Errorf("%s: no %q in\n%s", account, want, got)
+		}
+	}
+}
+
 func errText(err error) string {
 	if err == nil {
 		return ""

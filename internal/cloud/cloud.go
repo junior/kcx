@@ -64,8 +64,12 @@ type Cloud struct {
 	list      func(ask ask, a Access, places []string) (Listing, error)
 	get       func(ask ask, a Access, r Ref) (Cluster, error)
 	message   func(output []byte) (text, advice string)
-	// fetched, where a cloud needs it, looks at the kubeconfig a fetch wrote.
-	fetched func(r Ref, file string) error
+	// partial, where a tool may succeed with a part of a list, finds what is missing
+	// in what it wrote beside it.
+	partial func(stderr []byte) error
+	// fetched, where a cloud needs it, looks at the kubeconfig a fetch wrote, and
+	// may complete it.
+	fetched func(a Access, r Ref, file string) error
 	// warning, where kubectl signs in with a program that does not come with the
 	// tool, says what is wrong with the command for that: its arguments, and
 	// whether the program was found.
@@ -89,7 +93,7 @@ type Ref struct {
 }
 
 // All are the clouds kcx knows.
-var All = []*Cloud{eks, aks, oke}
+var All = []*Cloud{eks, aks, gke, oke}
 
 // ByName finds a cloud by the word a person types: its name, or its kind.
 func ByName(word string) *Cloud {
@@ -114,7 +118,7 @@ func ByKind(kind string) *Cloud {
 // Access is how the tool signs in: as it is set up, unless a profile names one
 // of its accounts, or a way to sign in.
 type Access struct {
-	Account string // oci --profile
+	Account string // oci --profile, aws --profile, gcloud --account
 	Auth    string // oci --auth
 }
 
@@ -155,6 +159,7 @@ type Listing struct {
 	Clusters []Cluster // place by place as asked, by name within one
 	Places   []string  // the places asked, as a person knows them
 	Missed   []Missed  // the ones that gave no full answer
+	Notes    []string  // what else a person should know about it
 	full     []string  // the homes, as in a Ref, of the ones that did
 }
 
@@ -167,6 +172,12 @@ type Missed struct {
 	Place string
 	Err   error
 }
+
+// unused is the answer of a place where the service that runs clusters is not
+// switched on, and says so: it has none, which is a full answer.
+type unused string
+
+func (u unused) Error() string { return string(u) }
 
 // Run runs a command of a cloud's tool and returns what it wrote. A test gives
 // its own.
@@ -226,14 +237,14 @@ func (c *Cloud) FetchArgs(a Access, id, endpoint, out string) []string {
 	return c.fetchArgs(a, r, endpoint, out)
 }
 
-// Fetched looks at the kubeconfig that the command of FetchArgs wrote to file,
-// and refuses one that is not the cluster's.
-func (c *Cloud) Fetched(id, file string) error {
+// Fetched looks at the kubeconfig that the command of FetchArgs wrote to file. It
+// refuses one that is not the cluster's, and adds what the tool leaves out.
+func (c *Cloud) Fetched(a Access, id, file string) error {
 	if c.fetched == nil {
 		return nil
 	}
 	r, _ := c.Parse(id)
-	return c.fetched(r, file)
+	return c.fetched(a, r, file)
 }
 
 // Warning says what keeps kubectl from signing in with the kubeconfig in file, or
@@ -278,6 +289,10 @@ func gather(places []place, clustersIn func(p place) ([]Cluster, error)) Listing
 	seen := map[string]bool{}
 	for i, ans := range answers {
 		l.Places = append(l.Places, places[i].name)
+		if none := unused(""); errors.As(ans.err, &none) {
+			l.Notes = append(l.Notes, places[i].name+": "+none.Error())
+			ans.err = nil
+		}
 		if ans.err != nil {
 			l.Missed = append(l.Missed, Missed{Place: places[i].name, Err: ans.err})
 		} else {
@@ -296,7 +311,8 @@ func gather(places []place, clustersIn func(p place) ([]Cluster, error)) Listing
 	return l
 }
 
-// ask runs one command of a tool and reads its JSON answer into v.
+// ask runs one command of a tool and reads its JSON answer into v. That may hold a
+// part of a list when there is an error too.
 type ask func(v any, args []string) error
 
 func (c *Cloud) asker(ctx context.Context, run Run) ask {
@@ -315,6 +331,9 @@ func (c *Cloud) asker(ctx context.Context, run Run) ask {
 		}
 		if err := json.Unmarshal(stdout, v); err != nil {
 			return &Failure{Tool: c.Tool, Text: fmt.Sprintf("kcx cannot read its answer to %s (%v)", strings.Join(args[1:min(4, len(args))], " "), err)}
+		}
+		if c.partial != nil {
+			return c.partial(stderr)
 		}
 		return nil
 	}

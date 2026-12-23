@@ -111,7 +111,7 @@ func (r *Runner) Fetch(ctx context.Context, req Request) error {
 		switch outcome {
 		case OK:
 			if cl := p.Cloud(); cl != nil {
-				if err := cl.Fetched(c.ID, req.Out); err != nil {
+				if err := cl.Fetched(p.Access(), c.ID, req.Out); err != nil {
 					return fmt.Errorf("%w; nothing was imported", err)
 				}
 			}

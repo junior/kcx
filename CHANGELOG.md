@@ -25,11 +25,18 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 - `kcx cloud azure` does the same for Azure's AKS, through `az`, in every
   subscription it is signed in to; `--subscription` names one. Where a cluster
   takes sign-ins of Entra ID and Azure's `kubelogin` is missing, the fetch says so.
-- The parts for Amazon and Azure are tested with the real `aws` and `az` against
-  stand-ins for the clouds' own APIs, and not yet with real clusters.
-- In a profile, a provider of `kind = "oke"` needs no command: its clusters name
-  an `id`, and an `endpoint` when it is not the public one, and the provider an
-  `account` and an `auth` when `oci` is not to use its own defaults.
+- `kcx cloud gcp` does the same for Google's GKE, through `gcloud`, in its current
+  project; `--project` names others. With `--account` kubectl signs in as that
+  account too, whichever is active in `gcloud` by then. The fetch says when the
+  `gke-gcloud-auth-plugin` that kubectl needs is missing.
+- The parts for Amazon, Azure and Google are tested with the real `aws`, `az` and
+  `gcloud` against stand-ins for the clouds' own APIs, and not yet with real
+  clusters.
+- In a profile, a provider of the kind `eks`, `aks`, `gke` or `oke` needs no
+  command: its clusters name an `id`, and the provider an `account` when the tool
+  is not to use its own default. A cluster in Google Cloud or Oracle Cloud takes an
+  `endpoint` when it is not the public one, and a provider for Oracle Cloud an
+  `auth`.
 - `{id}` and `{site}` in a provider's templates, from the cluster's own keys.
 
 ### Fixed

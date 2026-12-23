@@ -27,7 +27,7 @@ const cloudHead = `# The clusters kcx cloud added, each by its id in its cloud. 
 # no profile at all.
 `
 
-const cloudUsage = "kcx cloud [CLOUD [NAME|ID...] [--all] [--account A] [--auth TYPE] [--region R|--subscription S]... [--readonly] [--dry-run]]"
+const cloudUsage = "kcx cloud [CLOUD [NAME|ID...] [--all] [--account A] [--auth TYPE] [--region R|--subscription S|--project P]... [--readonly] [--dry-run]]"
 
 // cloudArgs is what kcx cloud accepts, with a cloud's name first.
 type cloudArgs struct {
@@ -35,7 +35,7 @@ type cloudArgs struct {
 	names, ids    []string // the clusters to add, by what they are called and by id
 	all           bool
 	access        cloud.Access
-	places        []string // the regions or subscriptions to look in: every one when empty
+	places        []string // the regions, subscriptions or projects to look in
 	readonly, dry bool
 }
 
@@ -178,6 +178,9 @@ func (a *App) cmdCloud(args []string) error {
 	}
 	if err != nil {
 		return err
+	}
+	for _, n := range l.Notes {
+		a.warn("%s", printable(n))
 	}
 	for i, m := range l.Missed {
 		if slices.ContainsFunc(l.Missed[:i], func(x cloud.Missed) bool { return x.Err.Error() == m.Err.Error() }) {

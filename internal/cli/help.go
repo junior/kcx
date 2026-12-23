@@ -71,11 +71,14 @@ Profiles: the clusters a machine may fetch
                               sign-in that has, and add the ones you mark, or name, to
                               cloud.toml in the profiles directory; kcx NAME fetches one
                               at its first use. CLOUD is aws (Amazon's EKS), azure
-                              (AKS) or oci (Oracle's OKE)
+                              (AKS), gcp (Google's GKE) or oci (Oracle's OKE)
       --all                   add every cluster kcx does not have
-      --region R              look in this region, not in all; can be given again. On
-                              Azure it is --subscription S, a name or an id
-      --account A             an account that aws or oci knows: a profile of its config
+      --region R              aws, oci: look in this region, not in all of them
+      --subscription S        azure: in this subscription, by its name or id
+      --project P             gcp: in this project, not in gcloud's current one; it and
+                              the two above can be given again
+      --account A             a profile of aws's or oci's config file, or an address that
+                              gcloud is signed in with
       --auth TYPE             how oci signs in: security_token for a browser session
       --readonly              add them as read-only by default
       --dry-run               print what would be added, and write nothing

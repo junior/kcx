@@ -197,7 +197,7 @@ func (a *App) cmdCloud(args []string) error {
 	var short error
 	if n := len(l.Missed); n > 0 {
 		short = fmt.Errorf("the list may be short: %s gave no full answer; to add a cluster that is not in it: kcx cloud %s ID", plural(n, cl.Place), cl.Name)
-	} else if len(o.places) == 0 {
+	} else {
 		a.cloudGone(set, o, l)
 	}
 	names := a.cloudNames(set, cl, l.Clusters)

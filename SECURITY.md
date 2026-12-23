@@ -22,6 +22,12 @@ you if you wish.
   stores none: the profile file it writes holds each cluster's id, name and
   region, and which account the tool is to use. An id, an account, a region and
   a project are checked before they become part of a command.
+- What a cloud cluster's kubeconfig holds is the cloud's choice. For EKS, GKE and
+  OKE, and for AKS with Entra ID, it is the command that gets a token with the
+  tool's sign-in. For AKS without Entra ID it is a client certificate and its key,
+  which outlive the sign-in. Google's plugin keeps its token in a private file
+  beside the first kubeconfig: in `~/.kube`, or, in a kcx shell and under `kcx run`,
+  in a directory that kcx removes at the end.
 - The read-only shell (`kcx -r`, and `kcx run` or `kcx shell` on a read-only
   group) reaches the cluster through a local proxy that refuses, before
   anything leaves the machine, every request other than GET, HEAD and OPTIONS,

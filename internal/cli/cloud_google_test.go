@@ -116,6 +116,12 @@ endpoint = "dns"
 		}
 	}
 	all["shop-dev"] = nil
+	if _, r := names("--project=shop-prod"); r.err != "" || strings.Contains(r.errs, "does not list") {
+		t.Errorf("%+v", r)
+	}
+	if _, r := names("--project=shop-prod", "--project=shop-dev"); r.err != "" || strings.Count(r.errs, "does not list") != 1 || !strings.Contains(r.errs, "does not list inner") {
+		t.Errorf("%+v", r)
+	}
 	if _, r := names(); r.err != "" || strings.Count(r.errs, "does not list") != 1 || !strings.Contains(r.errs, "Google Cloud does not list inner: if it is gone") ||
 		!strings.HasSuffix(r.errs, "kcx: Google Cloud lists no cluster in shop-dev; for one whose id you have: kcx cloud gcp ID\n") {
 		t.Errorf("%+v", r)

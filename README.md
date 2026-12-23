@@ -207,8 +207,9 @@ account that listed the cluster. What each needs:
   another program). It signs in through the subscription that is current in az, so
   for a cluster in another tenant run `az account set --subscription NAME` first.
 - **gcloud**: `--account` is the address of an account it is signed in with, and so
-  is `CLOUDSDK_CORE_ACCOUNT`. kubectl needs a plugin of gcloud's: `gcloud components
-  install gke-gcloud-auth-plugin`.
+  is `CLOUDSDK_CORE_ACCOUNT`; without one, kubectl signs in with whichever is active
+  by then. It needs a plugin of gcloud's for that: `gcloud components install
+  gke-gcloud-auth-plugin`.
 - **oci**: an API key works as it is, and one with a passphrase needs that in
   `OCI_CLI_PASSPHRASE` or in oci's config file. After a browser sign-in (`oci session
   authenticate`), name its profile: `kcx cloud oci --account NAME --auth

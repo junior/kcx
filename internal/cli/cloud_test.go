@@ -622,7 +622,7 @@ func TestCloudRegionsThatFail(t *testing.T) {
 	if r.err != "the list may be short: 1 region gave no full answer; to add a cluster that is not in it: kcx cloud oci ID" || !strings.HasPrefix(r.out, "kcx: added c to ") || !strings.Contains(r.errs, "kcx: us-ashburn-1: oci: The request timed out\n") || strings.Contains(r.errs, "does not list") {
 		t.Errorf("%+v", r)
 	}
-	if r := f.kcx(e, l, noTerminal, "oci", "--region", "us-chicago-1"); strings.Contains(r.errs, "does not list") || r.err != "" {
+	if r := f.kcx(e, l, noTerminal, "oci", "--region", "us-chicago-1"); r.err != "" || !strings.Contains(r.errs, "does not list a: ") || strings.Contains(r.errs, "does not list b") {
 		t.Errorf("one region says nothing of the others: %+v", r)
 	}
 	f.fails = nil

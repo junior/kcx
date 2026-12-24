@@ -10,6 +10,9 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 
 - An example profile for a cloud that kcx has no command for: Better Stack's managed
   Kubernetes, in `examples/profiles/betterstack.toml`.
+- `docs/clouds.md` goes through each cloud, from the install to the first `kubectl`,
+  with a short video of each and what trips people up. What the README said of each
+  cloud's sign-in is there now.
 
 ### Changed
 

@@ -163,6 +163,42 @@ without a terminal to ask on, kcx prints the list and changes nothing.
 | `kcx cloud oci` | Oracle's OKE | `oci` | every region the account uses, and every compartment it may see; `--region us-ashburn-1` for one |
 
 `--region`, `--subscription` and `--project` can be given again, for more than one.
+
+From the install to the switch, in each cloud:
+
+```
+# Amazon EKS
+brew install awscli
+aws login                               # or aws sso login, or aws configure
+kcx cloud aws                           # TAB marks clusters, Enter adds them
+kcx web                                 # switches to one, fetched the first time
+
+# Azure AKS
+brew install azure-cli Azure/kubelogin/kubelogin
+az login
+kcx cloud azure
+kcx web
+
+# Google GKE
+brew install --cask gcloud-cli
+gcloud components install gke-gcloud-auth-plugin
+gcloud auth login
+kcx cloud gcp --project my-project
+kcx web
+
+# Oracle OKE
+brew install oci-cli
+oci setup bootstrap                     # makes an API key, through your browser
+kcx cloud oci
+kcx web
+```
+
+**[docs/clouds.md](docs/clouds.md) has a short video of each**, with sample clusters,
+and what trips people up: a sign-in that needs one thing more, a cluster that does not
+let you in, several accounts. It also shows a cloud that kcx has no command for, Better
+Stack, through [a profile](examples/profiles/betterstack.toml): any command that writes
+a kubeconfig will do.
+
 The parts for Amazon, Azure and Google are new: they are tested with the real `aws`,
 `az` and `gcloud`, but against stand-ins for the clouds, and not yet with real
 clusters.
@@ -195,28 +231,7 @@ region (`web-us-east-1`), the resource group or the project.
 The work is done by the cloud's own command line, with the sign-in it has; kcx reads
 no cloud credentials and stores none. `--account` names one of several sign-ins, and
 kcx keeps it in the provider and in the kubeconfig, so that kubectl signs in as the
-account that listed the cluster. What each needs:
-
-- **aws**: `--account` is a profile of aws's, and so is `AWS_PROFILE`. But aws takes
-  keys in `AWS_ACCESS_KEY_ID` first, and kubectl does so even where `--account` is
-  given: unset them to use a profile. For a role that asks for an MFA code, run
-  `aws sts get-caller-identity --profile NAME` in a terminal first: aws keeps the
-  session it gets.
-- **az**: there is no `--account`, since a cluster's id names its subscription. Where
-  a cluster takes sign-ins of Entra ID, kubectl needs Azure's
-  [kubelogin](https://github.com/Azure/kubelogin): `az aks install-cli` installs it,
-  and so does `brew install Azure/kubelogin/kubelogin` (Homebrew's own `kubelogin` is
-  another program). It signs in through the subscription that is current in az, so
-  for a cluster in another tenant run `az account set --subscription NAME` first.
-- **gcloud**: `--account` is the address of an account it is signed in with, and so
-  is `CLOUDSDK_CORE_ACCOUNT`; where `CLOUDSDK_ACTIVE_CONFIG_NAME` names a
-  configuration, its account counts. Without one, kubectl signs in with whichever is
-  active by then. It needs a plugin of gcloud's for that: `gcloud components install
-  gke-gcloud-auth-plugin`.
-- **oci**: an API key works as it is, and one with a passphrase needs that in
-  `OCI_CLI_PASSPHRASE` or in oci's config file. After a browser sign-in (`oci session
-  authenticate`), name its profile: `kcx cloud oci --account NAME --auth
-  security_token`. `OCI_CLI_PROFILE` and `OCI_CLI_AUTH` count, too.
+account that listed the cluster.
 
 Such a cluster can be written by hand, too, in any profile file. A provider of the
 kind `eks`, `aks`, `gke` or `oke` needs no command, and may name an `account` (not
@@ -276,6 +291,12 @@ shared machine, another user cannot borrow it. A group with `readonly = true`
 makes `kcx run` use the proxy unless `--rw`. Accident-proof, not
 adversary-proof: anything running as you can read the real files and bypass it
 with `--kubeconfig`.
+
+It stops changes, not reads, and that includes Secrets: wherever your sign-in may
+read them, `kubectl get secret NAME -o yaml` works behind the proxy, too. A Secret
+may hold a key that works without kcx, to a database, to another service or to the
+cluster itself. Where that matters, give an AI tool a sign-in that may not read
+them, such as one with Kubernetes' own `view` role.
 
 ## One shell, one cluster
 

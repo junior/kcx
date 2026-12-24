@@ -3,7 +3,7 @@
 # own; copy this to ~/.config/kcx/profiles/ and make it yours. Names are made up.
 #
 # Templates may use {name} (the cluster's short name), {host}, {user}, {site} and
-# {id} (the cluster's own keys; {id} needs kcx 2.3.0), {out} (the file the
+# {id} (the cluster's own keys; both need kcx 2.3.0), {out} (the file the
 # command must write) and {env.VAR}. A list of templates means: the
 # first that renders to something non-empty. In `host` and `user`, an entry that
 # names an unset or empty variable is skipped, so "svc-{env.USER}" without USER

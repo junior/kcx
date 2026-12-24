@@ -275,6 +275,33 @@ id    = "43"
 	}
 }
 
+// People copy the files in examples/profiles, so each must load as it is, and the one
+// for Better Stack must run the command that was tried with a real cluster.
+func TestExamples(t *testing.T) {
+	files, err := filepath.Glob("../../examples/profiles/*.toml")
+	if err != nil || len(files) < 2 {
+		t.Fatalf("%v, %v", files, err)
+	}
+	for _, f := range files {
+		if _, err := Load([]string{f}); err != nil {
+			t.Error(err)
+		}
+	}
+	set, err := Load([]string{"../../examples/profiles/betterstack.toml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := set.Lookup("web")
+	if !ok || !set.Readonly(c) {
+		t.Fatalf("web: there %v, and its key is an admin's, so it must be read-only", ok)
+	}
+	args, err := set.Command(c, "", "", "OUT", nil)
+	want := "betterstack kubernetes-cluster kubeconfig web --availability-zone us-west-2a --fields kubeconfig --output-file OUT --non-interactive"
+	if got := strings.Join(args, " "); err != nil || got != want {
+		t.Errorf("got  %s\nwant %s\n%v", got, want, err)
+	}
+}
+
 // LoadWith reads one file's content from memory, there yet or not, and refuses
 // what Load would refuse once it was written.
 func TestLoadWith(t *testing.T) {

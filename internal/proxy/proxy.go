@@ -33,10 +33,17 @@
 //  3. GET, HEAD and OPTIONS pass: list, get, watch, logs, top;
 //  4. the authorization and authentication review POSTs pass: they write
 //     nothing, and they are what kubectl auth can-i and auth whoami send;
-//  5. everything else is refused with a 405 and a reason naming kcx.
+//  5. everything else is refused with a 405 and a reason naming kcx;
+//  6. of what passes, a read of Secrets is refused with a 403, unless the session
+//     was started to allow it: a Secret may hold a key that works without this
+//     proxy, and what is done with that key never passes here. Any form of answer
+//     counts as a read, metadata alone too: kubectl apply keeps a copy of the
+//     whole object in an annotation.
 //
 // Accident-proof, not adversary-proof: anything running as the user can still
-// read the real kubeconfig files and bypass the proxy with --kubeconfig.
+// read the real kubeconfig files and bypass the proxy with --kubeconfig. And a
+// key may be kept where no rule can tell: in a ConfigMap, a pod's variables, a
+// log.
 package proxy
 
 import (
@@ -70,7 +77,8 @@ import (
 	"github.com/junior/kcx/v2/internal/layout"
 )
 
-// Check decides whether a request may pass. It returns the reason when not.
+// Check decides whether a request only reads, and may pass. It returns the reason
+// when not. Reads of Secrets are for the caller to look at: see readsSecrets.
 func Check(r *http.Request) (reason string, allowed bool) {
 	if !cleanPath(r.URL.Path) {
 		return "a path with dot segments or doubled slashes could read one way here and another way behind a proxy that cleans it", false
@@ -177,6 +185,36 @@ func isReview(path string) bool {
 	return false
 }
 
+// readsSecrets says whether path, one that Check lets through, is of Secrets: the
+// whole cluster's, a namespace's or a single one. It takes the path apart the way
+// the API server does, the old "watch" and "proxy" after the version included, so
+// a namespace or a ConfigMap that is called secrets stays readable, and so does
+// another API group's resource of that name, which is a kind of its own. The API's
+// path may begin anywhere, as a server in front of several clusters has each one's
+// under a prefix. Rancher serves a cluster's Secrets a second time, through an API
+// of its own: at /v1/secrets, in the singular as well, and in any case. Its older
+// API, /v3, has other names for them, and is not known here.
+func readsSecrets(path string) bool {
+	segs := strings.Split(strings.Trim(path, "/"), "/")
+	for i := 0; i+1 < len(segs); i++ {
+		group := i > 1 && segs[i-2] == "apis" && segs[i-1] != "api" // another API group's v1
+		if segs[i] != "v1" || group {
+			continue
+		}
+		rest := segs[i+1:]
+		if rest[0] == "watch" || rest[0] == "proxy" {
+			rest = rest[1:]
+		}
+		if len(rest) > 2 && rest[0] == "namespaces" {
+			rest = rest[2:]
+		}
+		if len(rest) > 0 && (strings.EqualFold(rest[0], "secrets") || strings.EqualFold(rest[0], "secret")) {
+			return true
+		}
+	}
+	return false
+}
+
 // Server is a running read-only proxy for one context.
 type Server struct {
 	Context  string
@@ -187,8 +225,9 @@ type Server struct {
 }
 
 // Start builds the transport for context name from files and serves TLS on
-// 127.0.0.1 on a free port, for requests that carry a token of its own.
-func Start(files []string, name string) (*Server, error) {
+// 127.0.0.1 on a free port, for requests that carry a token of its own. Secrets
+// can be read through it only when secrets is set.
+func Start(files []string, name string, secrets bool) (*Server, error) {
 	rules := &clientcmd.ClientConfigLoadingRules{Precedence: files}
 	cc := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: name})
 	cfg, err := cc.ClientConfig()
@@ -216,7 +255,7 @@ func Start(files []string, name string) (*Server, error) {
 	}
 	token := rand.Text()
 	s := &Server{Context: name, token: token, ca: ca, listener: ln, srv: &http.Server{
-		Handler:           Handler(target, transport, ln.Addr().String(), token),
+		Handler:           Handler(target, transport, ln.Addr().String(), token, secrets),
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
 		ReadHeaderTimeout: 30 * time.Second,
 		// A failed handshake (a port scan, a plain http request) is not news for
@@ -291,8 +330,8 @@ func (s *Server) Close() error {
 
 // Handler is the guarded reverse proxy for target over transport. It answers
 // only requests addressed to addr, the host:port it listens on, that carry
-// token as their bearer token.
-func Handler(target *url.URL, transport http.RoundTripper, addr, token string) http.Handler {
+// token as their bearer token, and reads Secrets only when secrets is set.
+func Handler(target *url.URL, transport http.RoundTripper, addr, token string, secrets bool) http.Handler {
 	rp := &httputil.ReverseProxy{
 		// SetURL sends the request to the API server's scheme, host and base path,
 		// and rewrites the Host header to match, which TLS needs. The session's
@@ -322,6 +361,13 @@ func Handler(target *url.URL, transport http.RoundTripper, addr, token string) h
 		}
 		if reason, ok := Check(r); !ok {
 			writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed, "[kcx] read-only shell: "+reason+"; refused before leaving the machine")
+			return
+		}
+		if !secrets && readsSecrets(r.URL.Path) {
+			// A 403, as from an API server whose user may not read them: tools know it.
+			// The message is also for an AI tool, which must not take the option for its
+			// own to add.
+			writeStatus(w, http.StatusForbidden, metav1.StatusReasonForbidden, "[kcx] read-only shell: no Secrets are read unless the user allows it with --secrets on the kcx command (Helm keeps its releases in Secrets); refused before leaving the machine")
 			return
 		}
 		rp.ServeHTTP(w, r)

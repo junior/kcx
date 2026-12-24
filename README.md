@@ -282,9 +282,10 @@ clusters for that provider fail at once instead of asking again.
 `KUBECONFIG` holds none of the cluster's credentials and points at a local
 proxy. The proxy refuses, before anything leaves the machine: protocol
 upgrades (exec, attach, port-forward, cp), the `proxy` subresource of pods,
-services and nodes, impersonation (`--as`), and every method but GET, HEAD
-and OPTIONS. It allows the authorization and authentication reviews, so
-`kubectl auth can-i` works. kubectl shows a refusal as an error naming kcx.
+services and nodes, impersonation (`--as`), every method but GET, HEAD and
+OPTIONS, and reads of Secrets. kubectl shows a refusal as an error naming kcx.
+It allows the authorization and authentication reviews, so `kubectl auth can-i`
+works, but that answers for your sign-in: it may say yes to what kcx refuses.
 The proxy speaks TLS and answers only requests that carry a token made for the
 session, which only that `KUBECONFIG`, a file only you can read, holds: on a
 shared machine, another user cannot borrow it. A group with `readonly = true`
@@ -292,11 +293,22 @@ makes `kcx run` use the proxy unless `--rw`. Accident-proof, not
 adversary-proof: anything running as you can read the real files and bypass it
 with `--kubeconfig`.
 
-It stops changes, not reads, and that includes Secrets: wherever your sign-in may
-read them, `kubectl get secret NAME -o yaml` works behind the proxy, too. A Secret
-may hold a key that works without kcx, to a database, to another service or to the
-cluster itself. Where that matters, give an AI tool a sign-in that may not read
-them, such as one with Kubernetes' own `view` role.
+A Secret may hold a key that works without kcx, to a database, to another
+service or to the cluster itself. When you do want them read, say `--secrets`:
+`kcx -r NAME --secrets`, and the same on `kcx run` and `kcx shell`. `helm list`
+needs it, as Helm keeps its releases in Secrets. kcx 2.3.0 and earlier let every
+read of a Secret through.
+
+This guards the Secrets of Kubernetes, not every key: one written in a ConfigMap,
+in a pod's environment or in a log can still be read. kcx knows a Secret by its
+address, in Kubernetes' API and in Rancher's `/v1`, and not in other APIs that a
+server may add, such as Rancher's older `/v3`.
+
+It holds best for a tool that you start yourself, in the shell of `kcx -r NAME` or
+as the command of `kcx -r NAME -- TOOL`: kcx starts nothing else in there, so the
+tool cannot just add `--secrets`. A tool that types the kcx command itself can. The
+firm limit, for both, is a sign-in that may not read Secrets, such as one with
+Kubernetes' own `view` role.
 
 ## One shell, one cluster
 
@@ -315,7 +327,8 @@ back at the first prompt.
 
 Agents name the cluster per command, `kubectl --context NAME` or `kcx run NAME
 -- CMD`, and use `kcx -r NAME -- CMD` for anything that only reads. A switch or
-a namespace change inside `kcx run` stays inside it.
+a namespace change inside `kcx run` stays inside it. `--secrets` and `--rw` are
+for a person to decide: an agent adds them only when it is told to.
 
 ## Windows
 

@@ -1,9 +1,9 @@
 # Security
 
 kcx handles the files that hold your cluster credentials. Please report
-anything that could expose them, or let a read-only shell change a cluster,
-privately, through GitHub's private vulnerability reporting on this
-repository: https://github.com/junior/kcx/security/advisories/new ("Report a
+anything that could expose them, or let a read-only shell change a cluster or
+read its Secrets, privately, through GitHub's private vulnerability reporting on
+this repository: https://github.com/junior/kcx/security/advisories/new ("Report a
 vulnerability" under the Security tab). Do not open a public issue for it. You
 should hear back within a week, and a fix ships with an advisory that credits
 you if you wish.
@@ -33,10 +33,12 @@ you if you wish.
   group) reaches the cluster through a local proxy that refuses, before
   anything leaves the machine, every request other than GET, HEAD and OPTIONS,
   the protocol upgrades that start exec, attach, port-forward and cp, the
-  `proxy` subresource of pods, services and nodes, server-side dry runs and
-  impersonation; it allows the authorization and authentication review
-  requests. It stops changes, not reads: Secrets can be read through it wherever
-  your sign-in may read them, and a key found in one may work without kcx.
+  `proxy` subresource of pods, services and nodes, server-side dry runs,
+  impersonation, and reads of Secrets unless it was started with `--secrets`
+  (kcx 2.3.0 and earlier let those through); it allows the authorization and
+  authentication review requests. Other reads pass, and with them a key that is
+  kept in a ConfigMap, in a pod's environment or in a log, or that an API beside
+  Kubernetes' own gives out (Rancher's `/v1` is covered, its older `/v3` is not).
 - That proxy listens on 127.0.0.1, speaks TLS with a certificate made for the
   session, and answers only requests addressed to it that carry the session's
   token, which only the shell's kubeconfig holds, in a file only you can read:

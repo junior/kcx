@@ -16,8 +16,10 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 
 ### Changed
 
-- The README and SECURITY.md say that the read-only shell stops changes, not reads,
-  and so can read Secrets. It always could.
+- The read-only shell (`kcx -r`, and `kcx run` or `kcx shell` on a cluster that is
+  read-only by default) refuses to read Secrets, which it let through before: one may
+  hold a key that works without kcx. `--secrets`, on all three, lets them be read;
+  `helm list` needs it, as Helm keeps its releases in Secrets.
 
 ## 2.3.0 (2026-12-23)
 

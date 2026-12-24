@@ -156,9 +156,10 @@ without servers (nodes).*
   cluster with all its rights.
 - **Before an AI tool gets the read-only shell**: run `betterstack signout`, since the
   command hands that token to anything that runs it. kcx needs the sign-in only to fetch a
-  cluster. And the shell can read Secrets: on the cluster kcx was tested with, one of them,
-  in `kube-system`, held this same token. So here read-only stops accidents, not a tool
-  that goes looking: see [Read-only](../README.md#read-only-for-ai-tools-and-for-yourself).
+  cluster. And leave out `--secrets`: on the cluster kcx was tested with, one of the
+  Secrets, in `kube-system`, held this same token. kcx 2.3.0 lets them be read without it;
+  what newer ones cannot stop is under
+  [Read-only](../README.md#read-only-for-ai-tools-and-for-yourself).
 
 For another cloud, start from the same file: its command goes in `command`, and must write
 the kubeconfig to `{out}`. [acme.toml](../examples/profiles/acme.toml) shows the rest, a

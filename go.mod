@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/BurntSushi/toml v1.6.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.48.0
+	golang.org/x/term v0.49.0
 	k8s.io/apimachinery v0.37.3
 	k8s.io/client-go v0.37.3
 	sigs.k8s.io/yaml v1.6.0

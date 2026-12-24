@@ -146,4 +146,18 @@ group = "production"
 			t.Errorf("kcx %s: %d %q, want %q", args, code, errs, want)
 		}
 	}
+	for args, want := range map[string]string{
+		"run alpha":            "-n\n--rw\n--secrets\n",
+		"shell alpha -n team":  "-n\n--rw\n--secrets\n",
+		"-r alpha":             "-n\n--secrets\n",
+		"-r":                   "alpha\nbeta\nprod1\n",
+		"-r --secrets":         "alpha\nbeta\nprod1\n-n\n--secrets\n",
+		"run -n team":          "alpha\nbeta\nprod1\n-n\n--rw\n--secrets\n",
+		"-r alpha -n":          "",
+		"run alpha -- kubectl": "",
+	} {
+		if code, out, _ := runKcx(t, e, append([]string{"__complete"}, strings.Fields(args)...)...); code != 0 || out != want {
+			t.Errorf("kcx %s TAB: %d %q, want %q", args, code, out, want)
+		}
+	}
 }

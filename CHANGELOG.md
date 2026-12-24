@@ -13,6 +13,7 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 - `docs/clouds.md` goes through each cloud, from the install to the first `kubectl`,
   with a short video of each and what trips people up. What the README said of each
   cloud's sign-in is there now.
+- Completion offers the options of `kcx run`, `kcx shell` and `kcx -r` after the name.
 
 ### Changed
 

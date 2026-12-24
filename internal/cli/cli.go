@@ -319,7 +319,18 @@ func (a *App) cmdComplete(words []string) error {
 			fmt.Fprintln(a.stdout, w)
 		}
 	case "run", "shell", "-r":
-		if len(words) == 1 {
+		if last == "-n" || containsString(words, "--") {
+			return nil
+		}
+		named := false // whether a word is the name: no option, and not what -n takes
+		for i := 1; i < len(words); i++ {
+			if words[i] == "-n" {
+				i++
+			} else if !strings.HasPrefix(words[i], "-") {
+				named = true
+			}
+		}
+		if !named {
 			ctxs, _ := a.store().Contexts()
 			for _, c := range ctxs {
 				fmt.Fprintln(a.stdout, c)
@@ -330,6 +341,15 @@ func (a *App) cmdComplete(words []string) error {
 						fmt.Fprintln(a.stdout, n)
 					}
 				}
+			}
+		}
+		if len(words) > 1 {
+			options := []string{"-n", "--rw", "--secrets"}
+			if first == "-r" {
+				options = []string{"-n", "--secrets"}
+			}
+			for _, w := range options {
+				fmt.Fprintln(a.stdout, w)
 			}
 		}
 	case "ls", "list":

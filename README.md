@@ -277,6 +277,12 @@ makes `kcx run` use the proxy unless `--rw`. Accident-proof, not
 adversary-proof: anything running as you can read the real files and bypass it
 with `--kubeconfig`.
 
+It stops changes, not reads, and that includes Secrets: wherever your sign-in may
+read them, `kubectl get secret NAME -o yaml` works behind the proxy, too. A Secret
+may hold a key that works without kcx, to a database, to another service or to the
+cluster itself. Where that matters, give an AI tool a sign-in that may not read
+them, such as one with Kubernetes' own `view` role.
+
 ## One shell, one cluster
 
 Every shell shares one current context, so a switch made in one terminal points

@@ -11,6 +11,11 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 - An example profile for a cloud that kcx has no command for: Better Stack's managed
   Kubernetes, in `examples/profiles/betterstack.toml`.
 
+### Changed
+
+- The README and SECURITY.md say that the read-only shell stops changes, not reads,
+  and so can read Secrets. It always could.
+
 ## 2.3.0 (2026-12-23)
 
 ### Added

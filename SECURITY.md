@@ -35,7 +35,8 @@ you if you wish.
   the protocol upgrades that start exec, attach, port-forward and cp, the
   `proxy` subresource of pods, services and nodes, server-side dry runs and
   impersonation; it allows the authorization and authentication review
-  requests.
+  requests. It stops changes, not reads: Secrets can be read through it wherever
+  your sign-in may read them, and a key found in one may work without kcx.
 - That proxy listens on 127.0.0.1, speaks TLS with a certificate made for the
   session, and answers only requests addressed to it that carry the session's
   token, which only the shell's kubeconfig holds, in a file only you can read:

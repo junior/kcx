@@ -4,6 +4,13 @@ All notable changes to kcx. The format follows Keep a Changelog; versions
 follow Semantic Versioning. kcx 1.0.0 was a bash script shipped in the
 author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
 
+## Unreleased
+
+### Added
+
+- An example profile for a cloud that kcx has no command for: Better Stack's managed
+  Kubernetes, in `examples/profiles/betterstack.toml`.
+
 ## 2.3.0 (2026-12-23)
 
 ### Added

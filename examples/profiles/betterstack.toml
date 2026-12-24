@@ -1,0 +1,21 @@
+# Better Stack's managed Kubernetes, through its own command line, betterstack.
+# Copy this to ~/.config/kcx/profiles/ and list your clusters in it, each by its
+# name at Better Stack, with its availability zone as the site. It needs kcx 2.3.0.
+[provider.betterstack]
+command = [
+  "betterstack", "kubernetes-cluster", "kubeconfig", "{name}",
+  "--availability-zone", "{site}", "--fields", "kubeconfig",
+  "--output-file", "{out}", "--non-interactive",
+]
+
+# The kubeconfig holds an admin's key, so kcx run and kcx shell are read-only here
+# unless you say --rw.
+[group.betterstack]
+label    = "Better Stack"
+color    = "cyan"
+provider = "betterstack"
+readonly = true
+
+[cluster.web]
+group = "betterstack"
+site  = "us-west-2a"

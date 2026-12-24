@@ -39,6 +39,11 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
   `auth`.
 - `{id}` and `{site}` in a provider's templates, from the cluster's own keys.
 
+### Changed
+
+- client-go and apimachinery 0.37.3, golang.org/x/sys 0.51.0 and
+  golang.org/x/term 0.49.0.
+
 ### Fixed
 
 - The line that says what is fetched leaves out a host or a user that the
@@ -55,6 +60,14 @@ author's dotfiles; 2.0.0 is its rewrite in Go, in this repository.
   much CPU or memory, and GO-2026-7049, where the HTTP/2 connection to an HTTPS
   proxy is pooled under the target's name. govulncheck traces paths from kcx
   into the affected code.
+
+## 2.3.0-rc.1 (2026-12-23)
+
+The candidate for 2.3.0. New is `kcx cloud`, which lists the clusters of an
+account at Oracle Cloud (OKE), Amazon (EKS), Azure (AKS) or Google Cloud (GKE)
+and adds the ones you pick. The parts for Amazon, Azure and Google are not yet
+tested with real clusters. This release also tries newer versions of the tools
+that build and sign one.
 
 ## 2.2.5 (2026-11-11)
 

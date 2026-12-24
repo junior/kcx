@@ -1,0 +1,26 @@
+{
+  "controlPlaneEndpointsConfig": {
+    "dnsEndpointConfig": {
+      "allowExternalTraffic": true,
+      "endpoint": "gke-madeup-111111111111.us-central1.gke.goog"
+    },
+    "ipEndpointsConfig": {
+      "authorizedNetworksConfig": {},
+      "privateEndpoint": "10.128.0.2"
+    }
+  },
+  "currentMasterVersion": "1.36.3-gke.100",
+  "currentNodeCount": 3,
+  "currentNodeVersion": "1.36.3-gke.100",
+  "location": "us-central1",
+  "masterAuth": {
+    "clusterCaCertificate": "bWFkZS11cA=="
+  },
+  "name": "dns",
+  "privateClusterConfig": {
+    "privateEndpoint": "10.128.0.2"
+  },
+  "selfLink": "https://container.googleapis.com/v1/projects/shop-dev/locations/us-central1/clusters/dns",
+  "status": "RUNNING",
+  "zone": "us-central1"
+}

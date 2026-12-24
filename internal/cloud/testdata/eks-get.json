@@ -1,0 +1,26 @@
+{
+    "cluster": {
+        "name": "web",
+        "arn": "arn:aws:eks:us-west-2:111122223333:cluster/web",
+        "createdAt": "2025-12-23T08:26:40-06:00",
+        "version": "1.36",
+        "endpoint": "https://MADEUPWEB.gr7.us-west-2.eks.amazonaws.com",
+        "resourcesVpcConfig": {
+            "subnetIds": [],
+            "endpointPublicAccess": true,
+            "endpointPrivateAccess": false,
+            "publicAccessCidrs": [
+                "0.0.0.0/0"
+            ]
+        },
+        "status": "ACTIVE",
+        "certificateAuthority": {
+            "data": "bWFkZXVw"
+        },
+        "platformVersion": "eks.1",
+        "tags": {},
+        "accessConfig": {
+            "authenticationMode": "API"
+        }
+    }
+}

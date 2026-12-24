@@ -74,7 +74,7 @@ type App struct {
 	set    *profile.Set     // loaded on first use
 	// term stands in for the terminal the numbered menu talks on, in tests.
 	term func() (io.ReadWriteCloser, error)
-	// cloudRun stands in for running a cloud's tool, in tests; cloud.Exec when nil.
+	// cloudRun stands in for running a cloud's tool, in tests; its Exec when nil.
 	cloudRun cloud.Run
 }
 
@@ -392,8 +392,10 @@ func (a *App) cmdComplete(words []string) error {
 			}
 			return nil
 		}
-		for _, w := range []string{"--all", "--account", "--auth", "--region", "--readonly", "--dry-run"} {
-			fmt.Fprintln(a.stdout, w)
+		if cl := cloud.ByName(words[1]); cl != nil {
+			for _, w := range cloudOptions(cl) {
+				fmt.Fprintln(a.stdout, w)
+			}
 		}
 	case "secret":
 		if len(words) == 1 {

@@ -15,3 +15,9 @@ func noTerminal(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 }
+
+// quoteForScript does nothing: a script gets its arguments as they are.
+func quoteForScript(*exec.Cmd) {}
+
+// asUTF8 changes nothing: a tool writes UTF-8 here.
+func asUTF8(b []byte) []byte { return b }

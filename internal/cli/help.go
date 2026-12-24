@@ -70,12 +70,16 @@ Profiles: the clusters a machine may fetch
                               list the cloud's clusters through its own tool, with the
                               sign-in that has, and add the ones you mark, or name, to
                               cloud.toml in the profiles directory; kcx NAME fetches one
-                              at its first use. CLOUD is oci: Oracle's OKE
+                              at its first use. CLOUD is aws (Amazon's EKS), azure
+                              (AKS), gcp (Google's GKE) or oci (Oracle's OKE)
       --all                   add every cluster kcx does not have
-      --region R              look in this region, not in all; can be given again
-      --account A             an account the tool knows (oci: a profile of its config)
-      --auth TYPE             how the tool signs in (oci: security_token for a browser
-                              session)
+      --region R              aws, oci: look in this region, not in all of them
+      --subscription S        azure: in this subscription, by its name or id
+      --project P             gcp: in this project, not in gcloud's current one; it and
+                              the two above can be given again
+      --account A             a profile of aws's or oci's config file, or an address that
+                              gcloud is signed in with
+      --auth TYPE             how oci signs in: security_token for a browser session
       --readonly              add them as read-only by default
       --dry-run               print what would be added, and write nothing
 
@@ -130,7 +134,8 @@ Agents
   --context NAME or kcx run NAME -- CMD, and use kcx -r for anything that only reads.
 
 Examples
-  kcx cloud oci
+  kcx cloud aws
+  kcx cloud gcp web --project my-project-123456
   kcx add eks-lab -- aws eks update-kubeconfig --name lab --region us-west-2
   kcx add oke-lab -- oci ce cluster create-kubeconfig --cluster-id ID --file {}
   ssh pi sudo cat /etc/rancher/k3s/k3s.yaml | kcx add pi - --server https://pi.lan:6443

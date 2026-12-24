@@ -1,0 +1,2 @@
+ERROR: (gcloud.container.clusters.describe) ResponseError: code=404, message=Not found: projects/shop-dev/locations/us-central1/clusters/nosuch. This command is authenticated as jane@shop-dev.iam.gserviceaccount.com which is the active account specified by the [core/account] property.
+No cluster named 'nosuch' in shop-dev.

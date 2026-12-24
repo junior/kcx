@@ -1,0 +1,9 @@
+ERROR: The command failed with an unexpected error. Here is the traceback:
+ERROR: HTTPSConnectionPool(host='127.0.0.1', port=54276): Max retries exceeded with url: /msi?api-version=2019-08-01&resource=https%3A%2F%2F127.0.0.1%3A54276 (Caused by NewConnectionError("HTTPSConnection(host='127.0.0.1', port=54276): Failed to establish a new connection: [Errno 61] Connection refused"))
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/site-packages/urllib3/connection.py", line 239, in _new_conn
+    sock = connection.create_connection(
+        (self._dns_host, self.port),
+    ...<2 lines>...
+        socket_options=self.socket_options,
+    )

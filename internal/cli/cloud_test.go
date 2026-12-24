@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -61,7 +62,7 @@ func (f *fakeCloud) run(_ context.Context, args []string) ([]byte, []byte, error
 		}
 		return c.state
 	}
-	regionOf := func(c fakeCluster) string { r, _ := cloud.All[0].Region(c.id); return r }
+	regionOf := func(c fakeCluster) string { r, _ := cloud.ByName("oci").Parse(c.id); return r.Where }
 	answer := func(asked string, data any) ([]byte, []byte, error) {
 		if msg := f.fails[asked]; msg != "" {
 			return nil, []byte(msg), errors.New("exit status 1")
@@ -108,14 +109,15 @@ func (f *fakeCloud) run(_ context.Context, args []string) ([]byte, []byte, error
 	return nil, nil, errors.New("the fake has no answer for " + strings.Join(args, " "))
 }
 
-// cloudFixture is a sandbox where oci is found and the picker is the menu.
+// cloudFixture is a sandbox where every cloud's tool is found and the picker is
+// the menu.
 func cloudFixture(t *testing.T) (env, layout.Layout) {
 	t.Helper()
 	e, l := fixture(t)
 	old := lookPath
 	lookPath = func(name string) (string, error) {
-		if name == "oci" {
-			return "/fake/oci", nil
+		if slices.ContainsFunc(cloud.All, func(cl *cloud.Cloud) bool { return cl.Tool == name }) {
+			return "/fake/" + name, nil
 		}
 		return "", os.ErrNotExist
 	}
@@ -153,8 +155,12 @@ const noTerminal = "no terminal"
 // kcx runs kcx cloud against the fake, with a person who types in, or no
 // terminal at all.
 func (f *fakeCloud) kcx(e env, l layout.Layout, in string, args ...string) result {
+	return kcxCloud(f.run, e, l, in, args...)
+}
+
+func kcxCloud(run cloud.Run, e env, l layout.Layout, in string, args ...string) result {
 	var out, errb, shown bytes.Buffer
-	a := &App{stdin: strings.NewReader(""), stdout: &out, stderr: &errb, getenv: e.get, lay: l, cloudRun: f.run}
+	a := &App{stdin: strings.NewReader(""), stdout: &out, stderr: &errb, getenv: e.get, lay: l, cloudRun: run}
 	if in != noTerminal {
 		term := typed{strings.NewReader(in), &shown}
 		a.term = func() (io.ReadWriteCloser, error) { return term, nil }
@@ -240,7 +246,7 @@ id    = "` + ashburn + `2"
 	}
 	r = f.kcx(e, l, "3\n", "oci", "--readonly")
 	want = "kcx: added new to " + path + "\nkcx: new has no public endpoint: it answers only from inside its network\n" +
-		"kcx: new may not be ready to fetch: Oracle Cloud calls it creating\nkcx: kcx new switches to it, and fetches it the first time\n"
+		"kcx: new may not be ready: Oracle Cloud calls it creating\nkcx: kcx new switches to it, and fetches it the first time\n"
 	if r.err != "" || r.out != want {
 		t.Errorf("%+v", r)
 	}
@@ -375,9 +381,13 @@ func TestCloudDryRun(t *testing.T) {
 	e, l := cloudFixture(t)
 	f := &fakeCloud{clusters: []fakeCluster{{id: chicago + "1", name: "a"}, {id: ashburn + "1", name: "b"}}}
 	path := filepath.Join(l.Profiles, "cloud.toml")
+	lock := filepath.Join(l.Temp, ".cloud.lock")
 	before := ""
-	for _, name := range []string{"a", "b"} {
+	for i, name := range []string{"a", "b"} {
 		dry := f.kcx(e, l, noTerminal, "oci", name, "--dry-run")
+		if _, err := os.Stat(lock); i == 0 && err == nil {
+			t.Error("a dry run left " + lock)
+		}
 		if now, _ := os.ReadFile(path); dry.err != "" || string(now) != before || !strings.HasSuffix(dry.errs, "kcx: a dry run: nothing was written; this would go to the end of "+path+"\n") {
 			t.Fatalf("%+v; the file: %q", dry, now)
 		}
@@ -385,6 +395,9 @@ func TestCloudDryRun(t *testing.T) {
 			t.Fatalf("%+v", r)
 		}
 		after := readTestFile(t, path)
+		if _, err := os.Stat(lock); err != nil {
+			t.Error(err)
+		}
 		if after != before+dry.out {
 			t.Fatalf("the dry run printed\n%s\nand the file is\n%s", dry.out, after)
 		}
@@ -413,8 +426,8 @@ aliases = ["nick"]
 	writeKubeconfig(t, l.TempFile("t1", "lab"), "k3d-x", "k3d-x", "k3d-x", "https://t1.example.test:6443", "")
 	long := strings.Repeat("long-", 14) + "name"
 	names := []struct{ cloud, kcx string }{
-		{"alpha", "alpha-us-chicago-1-aaaa10"}, // a cluster file, and ALPHA before it in the list
-		{"ALPHA", "ALPHA-us-chicago-1"},
+		{"alpha", "alpha-us-chicago-1-aaaa10"}, // a cluster file, and ALPHA beside it in the list
+		{"ALPHA", "ALPHA-us-chicago-1-aaaa11"},
 		{"taken", "taken-us-chicago-1"}, // a profile cluster, in another case
 		{"nick", "nick-us-chicago-1"},   // an alias
 		{"stray", "stray-us-chicago-1"}, // another tool's context
@@ -427,8 +440,8 @@ aliases = ["nick"]
 		{"My \"cluster\"\n[provider.x]", "My-cluster-provider.x"},
 		{"r\u00e9seau", "r-seau"},
 		{"---", "cluster-us-chicago-1-aaaa23"}, // two without a name of use are the same name twice
-		{"", "cluster-us-chicago-1"},
-		{long, "long-long-long-long-long-long-long-long-long-long-us-chicago-1"}, // as are two that are cut
+		{"", "cluster-us-chicago-1-aaaa24"},
+		{long, "long-long-long-long-long-long-long-long-lon-us-chicago-1-aaaa25"}, // as are two that are cut
 		{long + "2", "long-long-long-long-long-long-long-long-lon-us-chicago-1-aaaa26"},
 	}
 	f := &fakeCloud{}
@@ -544,7 +557,7 @@ id    = "`+chicago+`3"
 	if c.ID != chicago+"4" || c.Group != "oci-2" || set.ProviderOf(c).Name != "oci-2" || set.Groups["oci"].Source != mine {
 		t.Errorf("%+v", c)
 	}
-	if r := f.kcx(e, l, noTerminal); r.err != "" || r.out != "CLOUD  NAME                TOOL         CLUSTERS\noci    Oracle Cloud (OKE)  oci (found)  7\n" {
+	if r := f.kcx(e, l, noTerminal); r.err != "" || r.out != "CLOUD  NAME                TOOL            CLUSTERS\naws    AWS (EKS)           aws (found)     0\nazure  Azure (AKS)         az (found)      0\ngcp    Google Cloud (GKE)  gcloud (found)  0\noci    Oracle Cloud (OKE)  oci (found)     7\n" {
 		t.Errorf("kcx cloud: %+v", r)
 	}
 }
@@ -617,7 +630,7 @@ func TestCloudRegionsThatFail(t *testing.T) {
 	if r.err != "the list may be short: 1 region gave no full answer; to add a cluster that is not in it: kcx cloud oci ID" || !strings.HasPrefix(r.out, "kcx: added c to ") || !strings.Contains(r.errs, "kcx: us-ashburn-1: oci: The request timed out\n") || strings.Contains(r.errs, "does not list") {
 		t.Errorf("%+v", r)
 	}
-	if r := f.kcx(e, l, noTerminal, "oci", "--region", "us-chicago-1"); strings.Contains(r.errs, "does not list") || r.err != "" {
+	if r := f.kcx(e, l, noTerminal, "oci", "--region", "us-chicago-1"); r.err != "" || !strings.Contains(r.errs, "does not list a: ") || strings.Contains(r.errs, "does not list b") {
 		t.Errorf("one region says nothing of the others: %+v", r)
 	}
 	f.fails = nil
@@ -626,6 +639,12 @@ func TestCloudRegionsThatFail(t *testing.T) {
 	if r := f.kcx(e, l, noTerminal, "oci"); r.err != "" || !strings.Contains(r.errs, "kcx: Oracle Cloud does not list a: if it is gone, take it out of "+path+"\nkcx: Oracle Cloud does not list b: ") || strings.Contains(r.errs, "not list c") {
 		t.Errorf("%+v", r)
 	}
+	// The default account may be another by now, and use other regions.
+	f.regions = []string{"us-chicago-1"}
+	if r := f.kcx(e, l, noTerminal, "oci"); r.err != "" || !strings.Contains(r.errs, "does not list a: ") || strings.Contains(r.errs, "does not list b") {
+		t.Errorf("a list says nothing of a region it did not go through: %+v", r)
+	}
+	f.regions = []string{"us-chicago-1", "us-ashburn-1"}
 	if r := f.kcx(e, l, noTerminal, "oci", "--account", "other"); strings.Contains(r.errs, "does not list") {
 		t.Errorf("another account's list says nothing of this one's: %+v", r)
 	}
@@ -650,7 +669,7 @@ func TestCloudRefusesFirst(t *testing.T) {
 		setup func(e env, l layout.Layout)
 		err   string
 	}{
-		"another cloud":       {args: []string{"aws"}, err: "usage: kcx cloud knows oci (Oracle Cloud), not aws"},
+		"another cloud":       {args: []string{"nosuch"}, err: "usage: kcx cloud knows aws (AWS), azure (Azure), gcp (Google Cloud), oci (Oracle Cloud), not nosuch"},
 		"no cloud":            {args: []string{"--all"}, err: "usage: name the cloud first: kcx cloud ["},
 		"an option":           {args: []string{"oci", "--force"}, err: "usage: unknown option --force: kcx cloud ["},
 		"an option's value":   {args: []string{"oci", "--region"}, err: "usage: --region needs a value"},
@@ -776,6 +795,49 @@ func TestCloudMeantime(t *testing.T) {
 	if set := loadProfiles(t, l.Profiles); set.Clusters["c"].Group != "oci" {
 		t.Errorf("%+v", set.Clusters["c"])
 	}
+
+	// So does what is added while the cloud describes the chosen ones, after that.
+	f.clusters = append(f.clusters, fakeCluster{id: chicago + "4", name: "d"}, fakeCluster{id: chicago + "5", name: "e"})
+	last := filepath.Join(l.Profiles, "last.toml")
+	f.meantime = func() {
+		if strings.Contains(f.calls[len(f.calls)-1], " ce cluster get ") {
+			writeTestFile(t, last, "[group.last]\nprovider = \"oci\"\n[cluster.d]\ngroup = \"last\"\nid = \""+chicago+"4\"\n[cluster.e]\ngroup = \"last\"\nid = \""+chicago+"9\"\n")
+		}
+	}
+	if r := f.kcx(e, l, noTerminal, "oci", "d", "e"); r.err != "" || !strings.Contains(r.errs, "kcx: in kcx already: d ("+last+")\n") || !strings.HasPrefix(r.out, "kcx: added e-us-chicago-1 to ") {
+		t.Errorf("%+v", r)
+	}
+	if set := loadProfiles(t, l.Profiles); set.Clusters["e-us-chicago-1"].ID != chicago+"5" || set.Clusters["d"].Group != "last" {
+		t.Errorf("%+v", set.Clusters)
+	}
+}
+
+// Several at once, as a script may start them, lose nothing of each other's, and
+// clusters of one name do not get in each other's way.
+func TestCloudSeveralAtOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a file that is being replaced is shut to a reader for a moment there: a run may fail, and loses nothing")
+	}
+	e, l := cloudFixture(t)
+	f := &fakeCloud{}
+	const n = 12
+	for i := range n {
+		f.clusters = append(f.clusters, fakeCluster{id: fmt.Sprintf("%s%02d", chicago, i), name: "web"})
+	}
+	results := make([]result, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { results[i] = f.kcx(e, l, noTerminal, "oci", f.clusters[i].id) })
+	}
+	wg.Wait()
+	for i, r := range results {
+		if r.err != "" || !strings.HasPrefix(r.out, "kcx: added web") {
+			t.Errorf("%d: %+v", i, r)
+		}
+	}
+	if set := loadProfiles(t, l.Profiles); len(set.Clusters) != n {
+		t.Errorf("%d of %d clusters are in the file: %v", len(set.Clusters), n, set.Names())
+	}
 }
 
 // Ctrl-C while the cloud answers ends the tool's calls and kcx, with a shell's
@@ -814,6 +876,22 @@ func TestCloudInterrupted(t *testing.T) {
 			t.Errorf("during %s: %d calls not ended, %v, %q, %q", during, waiting.Load(), err, out.String(), errb.String())
 		}
 	}
+	// So it is while kcx asks for the account of gcloud's configuration.
+	e["CLOUDSDK_ACTIVE_CONFIG_NAME"] = "work"
+	run := func(ctx context.Context, args []string) ([]byte, []byte, error) {
+		if self, err := os.FindProcess(os.Getpid()); err != nil || self.Signal(os.Interrupt) != nil {
+			t.Error("no interrupt")
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+			t.Errorf("%q goes on", args)
+		}
+		return nil, nil, errors.New("signal: killed")
+	}
+	if r := kcxCloud(run, e, l, noTerminal, "gcp"); r != (result{err: exitError{130}.Error()}) {
+		t.Errorf("%+v", r)
+	}
 	if _, err := os.Stat(l.Profiles); err == nil {
 		t.Error("nothing is written")
 	}
@@ -826,7 +904,7 @@ func TestCloudWritesOnlyWhatLoads(t *testing.T) {
 	stale := loadProfiles(t, l.Profiles)
 	acmeSet(t, l.Profiles)
 	a := &App{stdout: io.Discard, stderr: io.Discard, getenv: e.get, lay: l}
-	err := a.writeClusters(cloudArgs{cloud: cloud.All[0]}, stale, []cloud.Cluster{{ID: chicago + "1", Name: "prod1", Region: "us-chicago-1", State: "active"}}, nil)
+	err := a.writeClusters(cloudArgs{cloud: cloud.ByName("oci")}, stale, []cloud.Cluster{{ID: chicago + "1", Name: "prod1", Region: "us-chicago-1", State: "active", Ready: true}}, nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "nothing was written, since the profiles would no longer load: cluster prod1 is defined in ") {
 		t.Errorf("%v", err)
 	}
@@ -877,7 +955,11 @@ func TestCloudCompletion(t *testing.T) {
 		words []string
 		want  string
 	}{
-		{[]string{"cloud"}, "oci\n"},
+		{[]string{"cloud"}, "aws\nazure\ngcp\noci\n"},
+		{[]string{"cloud", "gke"}, "--all\n--account\n--project\n--readonly\n--dry-run\n"},
+		{[]string{"cloud", "azure"}, "--all\n--subscription\n--readonly\n--dry-run\n"},
+		{[]string{"cloud", "aws"}, "--all\n--account\n--region\n--readonly\n--dry-run\n"},
+		{[]string{"cloud", "nosuch"}, ""},
 		{[]string{"cloud", "oci"}, "--all\n--account\n--auth\n--region\n--readonly\n--dry-run\n"},
 		{[]string{"cloud", "oci", "--region"}, ""},
 	} {

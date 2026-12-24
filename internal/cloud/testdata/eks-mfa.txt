@@ -1,0 +1,5 @@
+/usr/lib/python3/getpass.py:150: GetPassWarning: Can not control echo on the terminal.
+  passwd = fallback_getpass(prompt, stream)
+Warning: Password input may be echoed.
+Enter MFA code for arn:aws:iam::111122223333:mfa/jane: 
+aws: [ERROR]:

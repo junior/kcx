@@ -1,0 +1,10 @@
+ERROR: (gcloud.container.clusters.list) Your current active account [nosuch@example.com] does not have any valid credentials
+Please run:
+
+  $ gcloud auth login
+
+to obtain new credentials.
+
+For service account, please activate it first:
+
+  $ gcloud auth activate-service-account ACCOUNT

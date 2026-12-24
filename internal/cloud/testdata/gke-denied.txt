@@ -1,0 +1,1 @@
+ERROR: (gcloud.container.clusters.list) ResponseError: code=403, message=Required "container.clusters.list" permission(s) for "projects/no-rights". This command is authenticated as jane@shop-dev.iam.gserviceaccount.com which is the active account specified by the [core/account] property.

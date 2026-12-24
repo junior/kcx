@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,6 +110,11 @@ func (r *Runner) Fetch(ctx context.Context, req Request) error {
 		outcome, asked, err := r.runOnce(ctx, p, args, prov, req.Out)
 		switch outcome {
 		case OK:
+			if cl := p.Cloud(); cl != nil {
+				if err := cl.Fetched(p.Access(), c.ID, req.Out); err != nil {
+					return fmt.Errorf("%w; nothing was imported", err)
+				}
+			}
 			if prov != nil && prov.Caches() && !r.SecretCache && !asked {
 				_ = prov.Forget(ctx)
 			}
@@ -143,13 +149,13 @@ func (r *Runner) Fetch(ctx context.Context, req Request) error {
 	}
 }
 
-// origin says, in brackets, where a fetch goes: the cloud and the region, or
-// the host and the user, those of them that the profile names.
+// origin says, in brackets, where a fetch goes: the cloud and the cluster's place
+// in it, or the host and the user, those of them that the profile names.
 func origin(p *profile.Provider, c *profile.Cluster, host, user string) string {
 	var parts []string
 	if cl := p.Cloud(); cl != nil {
-		region, _ := cl.Region(c.ID)
-		parts = []string{cl.Title, region}
+		ref, _ := cl.Parse(c.ID)
+		parts = []string{cl.Title, ref.Where}
 	} else {
 		if host != "" {
 			parts = append(parts, host)
@@ -210,6 +216,10 @@ func (r *Runner) runOnce(ctx context.Context, p *profile.Provider, args []string
 	defer cancel()
 	_ = os.Remove(out)
 	cmd := exec.CommandContext(cctx, args[0], args[1:]...)
+	cl := p.Cloud()
+	if cl != nil {
+		cmd = cl.Command(cctx, args)
+	}
 	// A process the command leaves behind holding its output (a helper it
 	// started) would keep kcx waiting past the timeout, and after a command that
 	// succeeded; WaitDelay closes the pipes and returns.
@@ -218,13 +228,14 @@ func (r *Runner) runOnce(ctx context.Context, p *profile.Provider, args []string
 	var captured limitedBuffer
 	cmd.Stdout = io.MultiWriter(r.Stdout, &captured)
 	cmd.Stderr = io.MultiWriter(r.Stderr, &captured)
-	cl := p.Cloud()
+	env := map[string]string{"KUBECONFIG": out, "KCX_OUT": out}
 	if cl != nil {
 		// A cloud's tool talks about kcx's temporary file, and warns about its own
 		// setup at every call: shown when it fails, as the message of the error.
 		cmd.Stdout, cmd.Stderr = &captured, &captured
+		maps.Copy(env, cl.Env)
 	}
-	cmd.Env = withEnv(r.environ(), map[string]string{"KUBECONFIG": out, "KCX_OUT": out})
+	cmd.Env = withEnv(r.environ(), env)
 	if err := cmd.Run(); err != nil {
 		if cctx.Err() == context.DeadlineExceeded {
 			return Failed, asked, fmt.Errorf("%s timed out after %s", args[0], timeout)

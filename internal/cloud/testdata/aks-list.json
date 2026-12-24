@@ -1,0 +1,77 @@
+[
+  {
+    "changedTime": "2026-12-02T10:00:00+00:00",
+    "createdTime": "2026-12-01T10:00:00+00:00",
+    "extendedLocation": null,
+    "id": "/subscriptions/11111111-0000-0000-0000-000000000001/resourceGroups/Web-RG/providers/Microsoft.ContainerService/managedClusters/Shop",
+    "identity": null,
+    "kind": null,
+    "location": "eastus",
+    "managedBy": null,
+    "name": "Shop",
+    "plan": null,
+    "properties": null,
+    "provisioningState": "Succeeded",
+    "resourceGroup": "Web-RG",
+    "sku": {
+      "capacity": null,
+      "family": null,
+      "model": null,
+      "name": "Base",
+      "size": null,
+      "tier": "Free"
+    },
+    "tags": null,
+    "type": "Microsoft.ContainerService/managedClusters"
+  },
+  {
+    "changedTime": "2026-12-02T10:00:00+00:00",
+    "createdTime": "2026-12-01T10:00:00+00:00",
+    "extendedLocation": null,
+    "id": "/subscriptions/11111111-0000-0000-0000-000000000001/resourceGroups/rg_dev/providers/Microsoft.ContainerService/managedClusters/dev",
+    "identity": null,
+    "kind": null,
+    "location": "eastus",
+    "managedBy": null,
+    "name": "dev",
+    "plan": null,
+    "properties": null,
+    "provisioningState": "Succeeded",
+    "resourceGroup": "rg_dev",
+    "sku": {
+      "capacity": null,
+      "family": null,
+      "model": null,
+      "name": "Base",
+      "size": null,
+      "tier": "Free"
+    },
+    "tags": null,
+    "type": "Microsoft.ContainerService/managedClusters"
+  },
+  {
+    "changedTime": "2026-12-02T10:00:00+00:00",
+    "createdTime": "2026-12-01T10:00:00+00:00",
+    "extendedLocation": null,
+    "id": "/subscriptions/11111111-0000-0000-0000-000000000001/resourceGroups/rg_priv/providers/Microsoft.ContainerService/managedClusters/inside",
+    "identity": null,
+    "kind": null,
+    "location": "westeurope",
+    "managedBy": null,
+    "name": "inside",
+    "plan": null,
+    "properties": null,
+    "provisioningState": "Succeeded",
+    "resourceGroup": "rg_priv",
+    "sku": {
+      "capacity": null,
+      "family": null,
+      "model": null,
+      "name": "Base",
+      "size": null,
+      "tier": "Free"
+    },
+    "tags": null,
+    "type": "Microsoft.ContainerService/managedClusters"
+  }
+]

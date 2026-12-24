@@ -1,0 +1,7 @@
+ERROR: gcloud crashed (ConnectionError): HTTPConnectionPool(host='127.0.0.1', port=57551): Max retries exceeded with url: /v1/projects/shop-dev/locations/-/clusters?alt=json (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=57551): Failed to establish a new connection: [Errno 61] Connection refused"))
+
+If you would like to report this issue, please run the following command:
+  gcloud feedback
+
+To check gcloud for common problems, please run the following command:
+  gcloud info --run-diagnostics

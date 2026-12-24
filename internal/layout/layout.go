@@ -255,6 +255,22 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 	return nil
 }
 
+// Lock waits until no other kcx holds the lock of this name, and returns what
+// lets go of it. It is for a file that is read, changed and written whole, where
+// the last of two would undo what the first one did. A kcx that dies lets go,
+// too; the empty file stays. Where there can be no lock, kcx goes on without.
+func (l Layout) Lock(name string) (unlock func()) {
+	if err := os.MkdirAll(l.Temp, 0o700); err != nil {
+		return func() {}
+	}
+	f, err := os.OpenFile(filepath.Join(l.Temp, "."+name+".lock"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return func() {}
+	}
+	_ = lockFile(f)
+	return func() { _ = f.Close() }
+}
+
 // rename is os.Rename, tried again for a second on Windows, where a file that
 // another process holds open (kubectl reading the state file) cannot be
 // replaced until it lets go.

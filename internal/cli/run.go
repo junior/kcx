@@ -50,14 +50,15 @@ func (a *App) resolveForRun(name string) (ctx string, c *profile.Cluster, set *p
 	return ctx, c, set, nil
 }
 
-// cmdRun is `kcx run NAME [-n NS] [--rw] -- CMD...`: one command against one
-// cluster, the shared current context untouched. A private state file comes
-// first in KUBECONFIG and holds a shadow of the context (the real cluster and
-// user, the run's own namespace), so a switch or a namespace change inside the
-// command lands there and nowhere else. A cluster that is read-only by default
-// runs behind the read-only proxy unless --rw.
+// cmdRun is `kcx run NAME [-n NS] [--rw] [--secrets] -- CMD...`: one command
+// against one cluster, the shared current context untouched. A private state file
+// comes first in KUBECONFIG and holds a shadow of the context (the real cluster
+// and user, the run's own namespace), so a switch or a namespace change inside
+// the command lands there and nowhere else. A cluster that is read-only by default
+// runs behind the read-only proxy unless --rw; --secrets lets Secrets be read
+// through it, and changes nothing for a run that has the real credentials.
 func (a *App) cmdRun(args []string) error {
-	name, namespace, rw := "", "", false
+	name, namespace, rw, secrets := "", "", false, false
 	var cmd []string
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i]; {
@@ -74,17 +75,19 @@ func (a *App) cmdRun(args []string) error {
 			namespace = arg[2:]
 		case arg == "--rw":
 			rw = true
+		case arg == "--secrets":
+			secrets = true
 		case strings.HasPrefix(arg, "-"):
 			return usagef("unknown option %s", arg)
 		default:
 			if name != "" {
-				return usagef("kcx run NAME [-n NS] [--rw] -- COMMAND...")
+				return usagef("kcx run NAME [-n NS] [--rw] [--secrets] -- COMMAND...")
 			}
 			name = arg
 		}
 	}
 	if name == "" || len(cmd) == 0 {
-		return usagef("kcx run NAME [-n NS] [--rw] -- COMMAND...")
+		return usagef("kcx run NAME [-n NS] [--rw] [--secrets] -- COMMAND...")
 	}
 	ctx, c, set, err := a.resolveForRun(name)
 	if err != nil {
@@ -92,7 +95,7 @@ func (a *App) cmdRun(args []string) error {
 	}
 	if c != nil && set.Readonly(c) && !rw {
 		a.warn("%s is read-only by default (group %s): running behind the read-only proxy; --rw runs with the real credentials", c.Name, c.Group)
-		return a.readonly(ctx, namespace, cmd)
+		return a.readonly(ctx, namespace, secrets, cmd)
 	}
 	work, err := os.MkdirTemp("", "kcx.")
 	if err != nil {
@@ -109,14 +112,15 @@ func (a *App) cmdRun(args []string) error {
 	return a.exec(cmd, env)
 }
 
-// cmdShell is `kcx shell [NAME] [-n NS] [--rw]`: a shell of its own for NAME.
-// It resolves NAME as `kcx NAME` does (fetching when the file is missing or the
-// login is dead), then starts $SHELL with a private kubeconfig first in
+// cmdShell is `kcx shell [NAME] [-n NS] [--rw] [--secrets]`: a shell of its own
+// for NAME. It resolves NAME as `kcx NAME` does (fetching when the file is missing
+// or the login is dead), then starts $SHELL with a private kubeconfig first in
 // KUBECONFIG: copies of every context (names only, never credentials) and the
 // shell's current context. A switch (kcx NAME, kcx -, the picker), a namespace
 // change (kcx ns, kubectl config set-context) or a kubectl config use-context
 // inside lands in that file, so the other shells keep theirs. A cluster that is
-// read-only by default opens a read-only shell instead, unless --rw.
+// read-only by default opens a read-only shell instead, unless --rw; --secrets is
+// for that shell, as in cmdRun.
 func (a *App) cmdShell(args []string) error {
 	if err := a.runGuard(); err != nil {
 		return err
@@ -124,7 +128,7 @@ func (a *App) cmdShell(args []string) error {
 	if a.getenv(EnvShell) != "" {
 		return fmt.Errorf("this is already a kcx shell: kcx NAME switches it, exit leaves it")
 	}
-	name, namespace, rw := "", "", false
+	name, namespace, rw, secrets := "", "", false, false
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i]; {
 		case arg == "-n" || arg == "--namespace":
@@ -137,11 +141,13 @@ func (a *App) cmdShell(args []string) error {
 			namespace = arg[2:]
 		case arg == "--rw":
 			rw = true
+		case arg == "--secrets":
+			secrets = true
 		case strings.HasPrefix(arg, "-"):
 			return usagef("unknown option %s", arg)
 		default:
 			if name != "" {
-				return usagef("kcx shell [NAME] [-n NS] [--rw]")
+				return usagef("kcx shell [NAME] [-n NS] [--rw] [--secrets]")
 			}
 			name = arg
 		}
@@ -162,7 +168,7 @@ func (a *App) cmdShell(args []string) error {
 	}
 	if c != nil && set.Readonly(c) && !rw {
 		a.warn("%s is read-only by default (group %s): a read-only shell; --rw opens a kcx shell with the real credentials", c.Name, c.Group)
-		return a.readonly(ctx, namespace, nil)
+		return a.readonly(ctx, namespace, secrets, nil)
 	}
 	work, err := os.MkdirTemp("", "kcx-shell.")
 	if err != nil {
@@ -306,10 +312,11 @@ func (a *App) writeShadow(path, ctx, namespace string) error {
 	return kubeconfig.WriteFile(path, cfg)
 }
 
-// cmdReadonly is `kcx -r [NAME] [-n NS] [-- CMD...]`: a read-only shell for NAME,
-// or one read-only command.
+// cmdReadonly is `kcx -r [NAME] [-n NS] [--secrets] [-- CMD...]`: a read-only
+// shell for NAME, or one read-only command. Neither reads Secrets unless
+// --secrets.
 func (a *App) cmdReadonly(args []string) error {
-	name, namespace := "", ""
+	name, namespace, secrets := "", "", false
 	var cmd []string
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i]; {
@@ -322,11 +329,13 @@ func (a *App) cmdReadonly(args []string) error {
 			}
 			i++
 			namespace = args[i]
+		case arg == "--secrets":
+			secrets = true
 		case strings.HasPrefix(arg, "-"):
 			return usagef("unknown option %s", arg)
 		default:
 			if name != "" {
-				return usagef("kcx -r [NAME] [-- COMMAND...]")
+				return usagef("kcx -r [NAME] [-n NS] [--secrets] [-- COMMAND...]")
 			}
 			name = arg
 		}
@@ -345,13 +354,13 @@ func (a *App) cmdReadonly(args []string) error {
 	if err != nil {
 		return err
 	}
-	return a.readonly(ctx, namespace, cmd)
+	return a.readonly(ctx, namespace, secrets, cmd)
 }
 
 // readonly runs cmd (or the user's shell when cmd is empty) behind the read-only
-// proxy for ctx.
-func (a *App) readonly(ctx, namespace string, cmd []string) error {
-	srv, err := proxy.Start(a.lay.Files(), ctx)
+// proxy for ctx, which reads Secrets only when secrets is set.
+func (a *App) readonly(ctx, namespace string, secrets bool, cmd []string) error {
+	srv, err := proxy.Start(a.lay.Files(), ctx, secrets)
 	if err != nil {
 		return err
 	}
@@ -391,12 +400,20 @@ func (a *App) readonly(ctx, namespace string, cmd []string) error {
 	env := withoutEnv(os.Environ(), scoped...)
 	env = append(env, "KUBECONFIG="+ro, EnvRO+"="+roctx, EnvROConfig+"="+ro)
 	if len(cmd) > 0 {
-		a.warn("read-only run on %s", roctx)
+		if secrets {
+			a.warn("read-only run on %s, Secrets included", roctx)
+		} else {
+			a.warn("read-only run on %s", roctx)
+		}
 		return a.exec(cmd, env)
 	}
 	shell := a.userShell()
 	a.say("READ-ONLY shell for %s; exit to leave", ctx)
-	a.say("reads work; writes, exec, attach, port-forward and cp are refused by a local proxy")
+	reads := "reads work, except of Secrets"
+	if secrets {
+		reads = "reads work, Secrets included"
+	}
+	a.say("%s; writes, exec, attach, port-forward and cp are refused by a local proxy", reads)
 	err = a.exec([]string{shell}, env)
 	a.say("read-only shell closed")
 	return err

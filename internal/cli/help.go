@@ -46,10 +46,14 @@ One cluster per command or per shell, and read-only
                               kcx -s or kcx --shell
   kcx -r [NAME] [-n NS] [-- CMD...]
                               a read-only shell for NAME, or one read-only command: a
-                              local proxy refuses writes, exec, attach, port-forward and
-                              cp before they leave the machine; auth can-i still works.
-                              Inside the shell, kcx ns changes the shell's namespace only.
-                              Also kcx --readonly
+                              local proxy refuses writes, exec, attach, port-forward, cp
+                              and reads of Secrets before they leave the machine; auth
+                              can-i answers for your sign-in, so it may say yes to
+                              these. Inside the shell, kcx ns changes the shell's
+                              namespace only. Also kcx --readonly
+      --secrets               let Secrets be read, too, which helm list needs; also for
+                              kcx run and kcx shell, on a cluster that is read-only by
+                              default
 
 Profiles: the clusters a machine may fetch
   ~/.config/kcx/profiles/*.toml (KCX_PROFILES overrides), in groups, each through a
@@ -132,6 +136,7 @@ Agents
   Every shell shares one current context, so a switch in one session points kubectl
   in all the others at another cluster. Name the cluster per command, kubectl
   --context NAME or kcx run NAME -- CMD, and use kcx -r for anything that only reads.
+  --secrets and --rw are for a person to decide: add them only when told to.
 
 Examples
   kcx cloud aws

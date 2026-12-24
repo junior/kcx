@@ -106,7 +106,7 @@ func TestEndToEnd(t *testing.T) {
 	if err := os.WriteFile(kc, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Start([]string{kc}, "prod")
+	s, err := Start([]string{kc}, "prod", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +176,11 @@ func TestEndToEnd(t *testing.T) {
 	resp, _ = get("GET", "/api/v1/namespaces/default/pods/web", map[string]string{"Connection": "Upgrade", "Upgrade": "SPDY/3.1"})
 	if resp.StatusCode != 405 || len(seen) != 1 {
 		t.Fatalf("upgrade not refused: %d", resp.StatusCode)
+	}
+	// A read of Secrets is refused as the API server refuses one, and stays here.
+	resp, body = get("GET", "/api/v1/namespaces/default/secrets", nil)
+	if err := json.Unmarshal([]byte(body), &status); err != nil || resp.StatusCode != 403 || status.Kind != "Status" || status.Reason != "Forbidden" || status.Code != 403 || !strings.Contains(status.Message, "[kcx] read-only shell") || len(seen) != 1 {
+		t.Fatalf("Secrets not refused: %d %s (%v)", resp.StatusCode, body, err)
 	}
 	resp, _ = get("POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", nil)
 	if resp.StatusCode != 200 || len(seen) != 2 {
@@ -273,12 +278,107 @@ func TestEndToEnd(t *testing.T) {
 	if resp.StatusCode != 502 || !strings.Contains(body, "did not answer") {
 		t.Fatalf("backend gone: %d %s", resp.StatusCode, body)
 	}
-	if _, err := Start([]string{kc}, "missing"); err == nil {
+	if _, err := Start([]string{kc}, "missing", false); err == nil {
 		t.Fatal("Start with an unknown context must fail")
 	}
 	u, _ := url.Parse("https://example.test")
-	if Handler(u, http.DefaultTransport, "127.0.0.1:1", "t") == nil {
+	if Handler(u, http.DefaultTransport, "127.0.0.1:1", "t", false) == nil {
 		t.Fatal("Handler")
+	}
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestSecrets: what the proxy answers to reads of Secrets, and of things that only
+// share the name, in a session that may not read them and in one that may.
+func TestSecrets(t *testing.T) {
+	const addr, token = "127.0.0.1:5000", "tok"
+	reached := 0
+	backend := roundTripper(func(r *http.Request) (*http.Response, error) {
+		reached++
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
+	})
+	target, _ := url.Parse("https://api.example.test:6443")
+	for _, c := range []struct {
+		method, path  string
+		without, with int
+	}{
+		{"GET", "/api/v1/secrets", 403, 200},
+		{"GET", "/api/v1/secrets?watch=true", 403, 200},
+		{"GET", "/api/v1/namespaces/default/secrets", 403, 200},
+		{"GET", "/api/v1/namespaces/default/secrets/", 403, 200},
+		{"GET", "/api/v1/namespaces/default/secrets/key", 403, 200},
+		{"HEAD", "/api/v1/namespaces/default/secrets/key", 403, 200},
+		{"OPTIONS", "/api/v1/namespaces/default/secrets", 403, 200},
+		// The old form of a watch, which the API server still answers, and that of a
+		// proxy, which it only still takes apart.
+		{"GET", "/api/v1/watch/secrets", 403, 200},
+		{"GET", "/api/v1/watch/namespaces/default/secrets", 403, 200},
+		{"GET", "/api/v1/watch/namespaces/default/secrets/key", 403, 200},
+		{"GET", "/api/v1/proxy/namespaces/default/secrets/key", 403, 200},
+		// A cluster under a prefix, on a server in front of several.
+		{"GET", "/clusters/c1/api/v1/secrets", 403, 200},
+		{"GET", "/apis/example.com/v1/clusters/c1/proxy/api/v1/namespaces/default/secrets/key", 403, 200},
+		{"GET", "/clusters/apis/api/v1/secrets", 403, 200},
+		// Rancher's own API: the kind comes first, then the namespace and the name.
+		{"GET", "/v1/secrets", 403, 200},
+		{"GET", "/v1/secrets/api/key", 403, 200},
+		{"GET", "/v1/secret/default/key", 403, 200},
+		{"GET", "/v1/Secrets/default", 403, 200},
+		{"GET", "/k8s/clusters/c-1/v1/SECRET/default/key", 403, 200},
+		{"GET", "/v1/configmaps/default/secrets", 200, 200},
+		{"GET", "/k8s/clusters/secrets/v1/pods", 200, 200},
+		// The API server reads the decoded path.
+		{"GET", "/api/v1/namespaces/default/%73ecrets/key", 403, 200},
+		{"GET", "/api/v1/namespaces/default%2Fsecrets", 403, 200},
+		{"GET", "/%61pi/v1/secrets", 403, 200},
+		// Namespaces with telling names.
+		{"GET", "/api/v1/namespaces/secrets/secrets", 403, 200},
+		{"GET", "/api/v1/namespaces/watch/secrets", 403, 200},
+		{"GET", "/api/v1/namespaces/namespaces/secrets", 403, 200},
+		{"GET", "/api/v1/namespaces/secrets", 200, 200},
+		{"GET", "/api/v1/namespaces/secrets/pods", 200, 200},
+		{"GET", "/api/v1/namespaces/api/pods/secrets", 200, 200},
+		{"GET", "/api/v1/watch/namespaces/secrets", 200, 200},
+		{"GET", "/api/v1/watch/namespaces/secrets/pods", 200, 200},
+		// Other objects called secrets, another API's kind, and the API itself.
+		{"GET", "/api/v1/namespaces/default/configmaps/secrets", 200, 200},
+		{"GET", "/api/v1/namespaces/default/pods/secrets/log", 200, 200},
+		{"GET", "/apis/example.com/v1/namespaces/default/secrets", 200, 200},
+		{"GET", "/apis/example.com/v1/secrets", 200, 200},
+		{"GET", "/logs/app/secrets", 200, 200},
+		{"GET", "/api/v1", 200, 200},
+		{"GET", "/api/v1/watch", 200, 200},
+		{"GET", "/api", 200, 200},
+		{"GET", "/", 200, 200},
+		{"POST", "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", 200, 200},
+		// Being allowed to read Secrets allows nothing else.
+		{"POST", "/api/v1/namespaces/default/secrets", 405, 405},
+		{"PUT", "/api/v1/namespaces/default/secrets/key", 405, 405},
+		{"PATCH", "/api/v1/namespaces/default/secrets/key", 405, 405},
+		{"DELETE", "/api/v1/namespaces/default/secrets/key", 405, 405},
+		{"GET", "/api/v1//secrets", 405, 405},
+		{"GET", "/api/v1/pods/../secrets", 405, 405},
+	} {
+		for _, secrets := range []bool{false, true} {
+			want := c.without
+			if secrets {
+				want = c.with
+			}
+			r := httptest.NewRequest(c.method, "https://"+addr+c.path, nil)
+			r.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			reached = 0
+			Handler(target, backend, addr, token, secrets).ServeHTTP(w, r)
+			if w.Code != want || (reached == 1) != (want == 200) {
+				t.Errorf("%s %s, secrets %v: %d, sent on %d times; want %d", c.method, c.path, secrets, w.Code, reached, want)
+			}
+			if want == 403 && !strings.Contains(w.Body.String(), "unless the user allows it with --secrets on the kcx command") {
+				t.Errorf("%s %s: the refusal does not name the option: %s", c.method, c.path, w.Body)
+			}
+		}
 	}
 }
 
@@ -304,7 +404,7 @@ func TestOIDCUser(t *testing.T) {
 	if err := os.WriteFile(kc, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Start([]string{kc}, "lab")
+	s, err := Start([]string{kc}, "lab", false)
 	if err != nil {
 		t.Fatal(err)
 	}
